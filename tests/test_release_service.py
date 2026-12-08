@@ -1,0 +1,136 @@
+"""Release, Promote and Demote against an in-memory gateway."""
+
+from __future__ import annotations
+
+import pytest
+
+from lambwright.exc import ConfigurationError, ConflictError, ReleaseError
+from lambwright.models.config import Config, FunctionSpec
+from lambwright.services.config_loader import resolve
+from lambwright.services.gateway import AliasState
+from lambwright.services.release_service import ReleaseService
+
+
+class FakeGateway:
+    """Records calls; Versions 1 and 2 exist, live is 2."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.versions = ["1", "2"]
+        self.alias = AliasState("2")
+
+    def update_code(self, n, image):
+        self.calls.append(("code", image))
+
+    def update_configuration(self, spec):
+        self.calls.append(("config", spec.memory))
+
+    def wait_updated(self, n):
+        self.calls.append(("wait",))
+
+    def publish_version(self, n, d):
+        self.versions.append(str(len(self.versions) + 1))
+        self.calls.append(("publish", self.versions[-1]))
+        return self.versions[-1]
+
+    def wait_version_active(self, n, v):
+        self.calls.append(("active", v))
+
+    def get_alias(self, n, a):
+        return self.alias
+
+    def set_alias(self, n, a, v, routing=None):
+        self.calls.append(("alias", v, routing))
+        self.alias = AliasState(v, routing or {})
+
+    def list_versions(self, n):
+        return self.versions
+
+
+SPEC = FunctionSpec(
+    name="hello",
+    function_name="p-test-hello",
+    image="r/p:1.0.0",
+    command=["p.functions.hello.handler"],
+    description="d",
+    memory=256,
+    timeout=30,
+    ephemeral_storage=512,
+    environment={},
+)
+
+
+def svc(gw):
+    return ReleaseService(gw, sleep=lambda _: None)
+
+
+def test_release_orders_steps_and_waits_between_updates():
+    gw = FakeGateway()
+    result = svc(gw).release(SPEC)
+    kinds = [c[0] for c in gw.calls]
+    assert kinds == ["code", "wait", "config", "wait", "publish", "active", "alias"]
+    assert (result.version, result.previous, result.promoted) == ("3", "2", True)
+    assert gw.alias.version == "3"
+
+
+def test_no_promote_leaves_live():
+    gw = FakeGateway()
+    svc(gw).release(SPEC, promote=False)
+    assert gw.alias.version == "2"
+
+
+def test_expect_live_mismatch_writes_nothing():
+    gw = FakeGateway()
+    with pytest.raises(ConflictError):
+        svc(gw).release(SPEC, expect_live="1")
+    assert gw.calls == []
+
+
+def test_gradual_promote_shifts_then_clears_routing():
+    gw = FakeGateway()
+    svc(gw).promote("p-test-hello", "3", steps=[10, 50, 100])
+    assert gw.calls == [
+        ("alias", "2", {"3": 0.1}),
+        ("alias", "2", {"3": 0.5}),
+        ("alias", "3", None),
+    ]
+
+
+@pytest.mark.parametrize("steps", [[50, 10, 100], [10, 50], [0, 100]])
+def test_bad_steps_rejected(steps):
+    with pytest.raises(ReleaseError):
+        svc(FakeGateway()).promote("f", "3", steps=steps)
+
+
+def test_demote_goes_to_previous_and_stops_at_first():
+    gw = FakeGateway()
+    assert svc(gw).demote("f") == "1"
+    with pytest.raises(ReleaseError):
+        svc(gw).demote("f")
+
+
+def test_resolve_fills_placeholders_and_overrides():
+    cfg = Config.model_validate(
+        {
+            "project": "p",
+            "package": "p",
+            "image": "r/p:${version}",
+            "environments": {"test": {"profile": "x"}, "prod": {"profile": "y"}},
+            "functions": {
+                "hello": {
+                    "environment": {"E": "${environment}", "T": "${env.TOKEN}"},
+                    "environments": {"prod": {"memory": 512}},
+                }
+            },
+        }
+    )
+    (t,) = resolve(cfg, "test", "1.2.3", {"TOKEN": "s"})
+    assert t.image == "r/p:1.2.3"
+    assert t.environment == {"E": "test", "T": "s"}
+    assert t.command == ["p.functions.hello.handler"]
+    with pytest.raises(ConfigurationError):  # prod has no TOKEN in the Env file
+        resolve(cfg, "prod", "1.2.3")
+    (p,) = resolve(cfg, "prod", "1.2.3", {"TOKEN": "s"})
+    assert p.memory == 512 and t.memory == 256
+    with pytest.raises(ConfigurationError):
+        resolve(cfg, "test", "1.2.3", {"TOKEN": "s"}, only=["nope"])

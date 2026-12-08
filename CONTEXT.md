@@ -1,0 +1,80 @@
+# lambwright
+
+Lambwright releases, promotes and demotes AWS Lambda container Functions, and owns their configuration and Secrets. Terraform makes each Function exist; lambwright owns what it is and does.
+
+## Language
+
+**Function**:
+A Lambda function that runs an **Image**; its handler is chosen by the image command. Found by its name `<project>-<function>-<environment>`.
+_Avoid_: Lambda (as a noun for one function), service
+
+**Image**:
+One immutable container image in ECR, tagged with the project version from `pyproject.toml`. It holds every Function of the project.
+_Avoid_: Build, artifact
+
+**Shell**:
+The placeholder Function and its `live` **Alias** that Terraform creates so that they exist for **Triggers** to target. Terraform ignores everything about it afterwards.
+_Avoid_: Stub, skeleton
+
+**Version**:
+An immutable Lambda snapshot of a Function: one Image digest plus its complete configuration (command, memory, timeout, ephemeral storage, environment).
+_Avoid_: Revision, build, deployment
+
+**Alias**:
+A named, movable pointer to one **Version**, or to two with a traffic split. Lambwright moves only `live`.
+_Avoid_: Endpoint, stage
+
+**Live**:
+The Alias that **Triggers** and callers use. Nothing targets `$LATEST` or a bare Version.
+
+**Environment**:
+A deployment target such as `test` or `prod`; also the Terraform workspace and part of the Function name. Environments may be separate AWS accounts or share one.
+_Avoid_: Stage, tier, workspace (except the Terraform one)
+
+**Release**:
+Creating a **Version** of a Function from an **Image** tag and its complete configuration, waiting for it to be ready, then optionally moving **Live** to it. A Release may stop before the Alias moves.
+_Avoid_: Deploy, ship, publish
+
+**Promote**:
+Moving **Live** to an existing **Version**, earlier or later, instantly or by **Steps**. It creates no Version.
+_Avoid_: Rollback, revert, undo
+
+**Demote**:
+Promoting **Live** back to an earlier **Version**. It is how a bad Release is undone.
+
+**Step**:
+One traffic split in a gradual **Promote** (for example 90/10). Lambda allows two Versions per Alias, so a gradual Promote is a sequence of Steps; lambwright checks the Alias alarms between Steps and Demotes on an alarm.
+_Avoid_: Stage, phase, canary (as a noun)
+
+**Secret**:
+A sensitive SecureString in Parameter Store, never in Terraform code or state or in a Function's configuration. It is encrypted with a KMS key named in the config and lives at one **Scope**. The Env files hold the value, and `lambwright secrets` is the only command that writes it. A Release stores `ssm:<path>:<n>` (the parameter's current version) on the new Version, so every Version keeps the exact Secret values it was released with. Rotating a Secret needs a Release.
+_Avoid_: Credential, password, config value
+
+**Scope**:
+Where a **Secret** is declared: the project (`/<project>/<environment>/<KEY>`, shared by every Function) or one Function (`/<project>/<environment>/<function>/<KEY>`). Two Functions can hold different values under the same key. A Function's own Secret wins over a project Secret with the same key.
+_Avoid_: Namespace, level
+
+**Env file**:
+A local, git-ignored file of `KEY=value` lines that supplies values referenced as `${env.X}` and the values `lambwright secrets` writes. The config names the files explicitly per Environment and per Function; they are merged in list order, and a later file overrides an earlier one, so a shared file can come first and a project file last.
+
+**Statefile**:
+The Terraform state, read-only, that records the values Terraform produced for a workspace. Lambwright reads it and never writes or applies it.
+
+**Lookup**:
+A named value taken from a **Statefile** output, such as the ECR repository URL, and referred to elsewhere in the config. Only declared lookups are read; a sensitive output is shown as `***`.
+_Avoid_: Output (when meaning the config name)
+
+**Trigger**:
+A source (schedule, queue, URL) that invokes a Function through **Live**. Declared in Terraform, never by lambwright.
+
+**Plan**:
+A read-only preview of a Release: the Image, command, memory, timeout and environment changes against the live Version, plus preflight checks. It writes nothing.
+
+**Preflight**:
+The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, Secrets resolve, no other Release is in progress.
+
+## Relationships
+
+- An **Image** backs many **Functions**; each Function has many **Versions**; **Live** points at one or two Versions.
+- A **Release** creates exactly one new **Version** per Function and may **Promote** to it.
+- Terraform owns the **Shell** and **Triggers**; lambwright owns everything else about a Function.

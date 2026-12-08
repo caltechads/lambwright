@@ -1,0 +1,209 @@
+"""The Lambda calls lambwright makes, behind a small interface so tests can fake them."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Protocol
+
+if TYPE_CHECKING:
+    from lambwright.models.config import FunctionSpec
+
+
+@dataclass(frozen=True)
+class AliasState:
+    """Where an Alias points."""
+
+    #: The Version the Alias points at.
+    version: str
+    #: Extra Versions and their traffic weight (0-1); empty unless shifting.
+    routing: dict[str, float] = field(default_factory=dict)
+
+
+class LambdaGateway(Protocol):
+    """What the services need from Lambda."""
+
+    def update_code(self, function_name: str, image_uri: str) -> None:
+        """Point ``$LATEST`` at an Image."""
+
+    def update_configuration(self, spec: FunctionSpec) -> None:
+        """Set command, memory, timeout, ephemeral storage and environment."""
+
+    def wait_updated(self, function_name: str) -> None:
+        """Block until the last update of ``$LATEST`` succeeded."""
+
+    def publish_version(self, function_name: str, description: str) -> str:
+        """Publish ``$LATEST`` and return the new Version number."""
+
+    def wait_version_active(self, function_name: str, version: str) -> None:
+        """Block until a published Version is Active."""
+
+    def get_alias(self, function_name: str, alias: str) -> AliasState:
+        """Read an Alias."""
+
+    def set_alias(
+        self,
+        function_name: str,
+        alias: str,
+        version: str,
+        routing: dict[str, float] | None = None,
+    ) -> None:
+        """Point an Alias at a Version, with optional weighted routing."""
+
+    def list_versions(self, function_name: str) -> list[str]:
+        """Return published Version numbers, ascending, without ``$LATEST``."""
+
+
+class BotocraftGateway:
+    """
+    ``LambdaGateway`` over botocraft.
+
+    Args:
+        profile: AWS profile.
+        region: AWS region.
+
+    """
+
+    def __init__(self, profile: str, region: str) -> None:
+        """Bind botocraft's managers to a session for the Environment."""
+        import boto3  # noqa: PLC0415
+        from botocraft.services.lambda_ import LambdaAlias, LambdaFunction  # noqa: PLC0415
+
+        session = boto3.Session(profile_name=profile, region_name=region)
+        self._fns = LambdaFunction.objects.using(session)
+        self._aliases = LambdaAlias.objects.using(session)
+
+    def _fn(self, function_name: str):
+        fn = self._fns.get(function_name)
+        if fn is None:
+            msg = f"function {function_name} does not exist (has Terraform created it?)"
+            raise LookupError(msg)
+        return fn
+
+    def _alias(self, function_name: str, alias: str):
+        found = self._aliases.get(function_name, alias)
+        if found is None:
+            msg = f"alias {alias} does not exist on {function_name}"
+            raise LookupError(msg)
+        return found
+
+    def update_code(self, function_name: str, image_uri: str) -> None:
+        """Point ``$LATEST`` at an Image."""
+        self._fns.update_code(function_name, image_uri)
+
+    def configuration_model(self, spec: FunctionSpec):  # noqa: ANN201
+        """
+        Build the minimal model sent to ``update_function_configuration``.
+
+        Only fields lambwright owns are set.  The model is never filled from a
+        ``get``, because that would echo response-only fields (e.g. ``VpcConfig.VpcId``)
+        that the API rejects.  Botocraft drops ``None`` fields, so the rest are
+        left unchanged.
+
+        Args:
+            spec: The Function for the Environment.
+
+        Returns:
+            A ``LambdaFunction`` with only owned fields set.
+
+        """
+        from botocraft.services.lambda_ import (  # noqa: PLC0415
+            LambdaEnvironment,
+            LambdaEphemeralStorage,
+            LambdaFunction,
+            LambdaImageConfig,
+        )
+
+        model = LambdaFunction(
+            FunctionName=spec.function_name,
+            Description=spec.description,
+            MemorySize=spec.memory,
+            Timeout=spec.timeout,
+            EphemeralStorage=LambdaEphemeralStorage(Size=spec.ephemeral_storage),
+            Environment=LambdaEnvironment(Variables=spec.environment),
+            ImageConfig=LambdaImageConfig(Command=spec.command),
+        )
+        # botocraft defaults this to [], and update() sends any non-None value; an
+        # empty list tells Lambda to remove the function's file systems.
+        model.FileSystemConfigs = None  # type: ignore[assignment]
+        return model
+
+    def update_configuration(self, spec: FunctionSpec) -> None:
+        """Set command, memory, timeout, ephemeral storage and environment."""
+        self._fns.update(self.configuration_model(spec))
+
+    def wait_updated(self, function_name: str) -> None:
+        """Block until the last update of ``$LATEST`` succeeded."""
+        self._fn(function_name).wait_until_updated()
+
+    def publish_version(self, function_name: str, description: str) -> str:
+        """Publish ``$LATEST`` and return the new Version number."""
+        published = self._fns.publish_version(function_name, Description=description)
+        return str(published.Version)
+
+    def wait_version_active(self, function_name: str, version: str) -> None:
+        """Block until a published Version is Active."""
+        self._fn(function_name).wait_until_version_active(Qualifier=version)
+
+    def get_alias(self, function_name: str, alias: str) -> AliasState:
+        """Read an Alias."""
+        found = self._alias(function_name, alias)
+        cfg = found.RoutingConfig
+        weights = cfg.AdditionalVersionWeights if cfg else None
+        return AliasState(str(found.FunctionVersion), dict(weights or {}))
+
+    def alias_model(  # noqa: ANN201
+        self,
+        function_name: str,
+        alias: str,
+        version: str,
+        routing: dict[str, float] | None,
+    ):
+        """
+        Build the minimal model sent to ``update_alias``.
+
+        Routing is always sent, as ``{}`` to clear it: omitting it would leave the
+        old weights in place.  Unconfirmed against AWS whether ``{}`` is accepted.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+            version: The Version the Alias points at.
+            routing: Extra Version weights, or ``None`` to clear.
+
+        Returns:
+            A ``LambdaAlias`` with only the fields to send.
+
+        """
+        from botocraft.services.lambda_ import (  # noqa: PLC0415
+            LambdaAlias,
+            LambdaAliasRoutingConfig,
+        )
+
+        return LambdaAlias(
+            FunctionName=function_name,
+            Name=alias,
+            FunctionVersion=version,
+            RoutingConfig=LambdaAliasRoutingConfig(
+                AdditionalVersionWeights=routing or {}
+            ),
+        )
+
+    def set_alias(
+        self,
+        function_name: str,
+        alias: str,
+        version: str,
+        routing: dict[str, float] | None = None,
+    ) -> None:
+        """Point an Alias at a Version, with optional weighted routing."""
+        self._alias(function_name, alias)  # fail clearly if it is missing
+        self._aliases.update(self.alias_model(function_name, alias, version, routing))
+
+    def list_versions(self, function_name: str) -> list[str]:
+        """Return published Version numbers, ascending, without ``$LATEST``."""
+        found = [
+            int(v.Version)
+            for v in self._fns.versions(function_name)
+            if v.Version and v.Version != "$LATEST"
+        ]
+        return [str(n) for n in sorted(found)]

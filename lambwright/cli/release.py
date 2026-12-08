@@ -1,0 +1,195 @@
+"""``release``, ``promote`` and ``demote``."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import click
+import tomllib
+
+from lambwright.exc import (
+    ConfigurationError,
+    ConflictError,
+    LambwrightError,
+    ReleaseTimeout,
+)
+from lambwright.services.config_loader import load_config, resolve
+from lambwright.services.gateway import BotocraftGateway
+from lambwright.services.release_service import ReleaseService
+
+from .cli import cli
+from .utils import console, print_error
+
+#: Exit codes (cookiecutter ADR 0003): 0 ok, 1 failure, 2 bad config, 3 timeout, 4 conflict.
+EXIT_FAILURE, EXIT_CONFIG, EXIT_TIMEOUT, EXIT_CONFLICT = 1, 2, 3, 4
+
+
+def _project_version(directory: Path) -> str:
+    """
+    Read the project version from ``pyproject.toml``.
+
+    Args:
+        directory: The project root.
+
+    Returns:
+        The version string.
+
+    Raises:
+        ConfigurationError: If it cannot be read.
+
+    """
+    try:
+        return str(
+            tomllib.loads((directory / "pyproject.toml").read_text())["project"][
+                "version"
+            ]
+        )
+    except (OSError, KeyError, tomllib.TOMLDecodeError) as exc:
+        msg = f"cannot read the project version from {directory / 'pyproject.toml'}: {exc}"
+        raise ConfigurationError(msg) from exc
+
+
+def _parse_env_file(path: Path | None) -> dict[str, str]:
+    """
+    Read ``KEY=value`` lines.
+
+    Args:
+        path: The Env file, if any.
+
+    Returns:
+        Its values.
+
+    """
+    values: dict[str, str] = {}
+    if path is None:
+        return values
+    for raw in path.read_text().splitlines():
+        line = raw.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, _, value = line.partition("=")
+            values[key.strip()] = value.strip()
+    return values
+
+
+def _run(fn):
+    """Turn lambwright errors into exit codes."""
+    try:
+        return fn()
+    except ConflictError as exc:
+        print_error(str(exc))
+        raise SystemExit(EXIT_CONFLICT) from exc
+    except ReleaseTimeout as exc:
+        print_error(str(exc))
+        raise SystemExit(EXIT_TIMEOUT) from exc
+    except ConfigurationError as exc:
+        print_error(str(exc))
+        raise SystemExit(EXIT_CONFIG) from exc
+    except LambwrightError as exc:
+        print_error(str(exc))
+        raise SystemExit(EXIT_FAILURE) from exc
+    except Exception as exc:  # waiter errors and AWS errors
+        print_error(f"{type(exc).__name__}: {exc}")
+        raise SystemExit(EXIT_FAILURE) from exc
+
+
+def _context(
+    environment: str, config_file: str, env_file: str | None, only: tuple[str, ...]
+):
+    path = Path(config_file)
+    config = load_config(path)
+    specs = resolve(
+        config,
+        environment,
+        _project_version(path.resolve().parent),
+        _parse_env_file(Path(env_file) if env_file else None),
+        only=list(only) or None,
+    )
+    env = config.environments[environment]
+    service = ReleaseService(BotocraftGateway(env.profile, env.region), console.print)
+    return config, specs, service
+
+
+def _steps(value: str | None) -> list[int]:
+    return [int(p) for p in value.split(",")] if value else []
+
+
+_common = [
+    click.argument("environment"),
+    click.option(
+        "--config", "config_file", default="lambwright.yml", show_default=True
+    ),
+    click.option(
+        "--env-file", type=click.Path(exists=True, dir_okay=False), default=None
+    ),
+    click.option(
+        "--function", "only", multiple=True, help="Limit to this Function (repeatable)."
+    ),
+]
+
+
+def _apply(options):
+    def wrap(command):
+        for opt in reversed(options):
+            command = opt(command)
+        return command
+
+    return wrap
+
+
+@cli.command(help="Create a Version of each Function from the Image and promote it.")
+@_apply(_common)
+@click.option(
+    "--no-promote", is_flag=True, help="Create Versions but leave live alone."
+)
+@click.option("--expect-live", default=None, help="Refuse unless live is this Version.")
+@click.option("--steps", default=None, help="Gradual Promote, e.g. 10,50,100.")
+@click.option("--interval", type=float, default=60, show_default=True)
+def release(
+    environment, config_file, env_file, only, no_promote, expect_live, steps, interval
+):
+    """Release each Function in file order; stop at the first failure."""
+
+    def go() -> None:
+        _, specs, service = _context(environment, config_file, env_file, only)
+        for spec in specs:
+            service.release(
+                spec,
+                promote=not no_promote,
+                expect_live=expect_live,
+                steps=_steps(steps),
+                interval=interval,
+            )
+
+    _run(go)
+
+
+@cli.command(help="Move live to a Version of one Function.")
+@_apply(_common)
+@click.option("--version", "target", required=True, help="The Version to make live.")
+@click.option("--steps", default=None, help="Gradual, e.g. 10,50,100.")
+@click.option("--interval", type=float, default=60, show_default=True)
+def promote(environment, config_file, env_file, only, target, steps, interval):  # noqa: PLR0913
+    """Move live for the selected Functions."""
+
+    def go() -> None:
+        _, specs, service = _context(environment, config_file, env_file, only)
+        for spec in specs:
+            service.promote(
+                spec.function_name, target, steps=_steps(steps), interval=interval
+            )
+
+    _run(go)
+
+
+@cli.command(help="Move live back to the previous (or a named) Version.")
+@_apply(_common)
+@click.option("--version", "target", default=None, help="A specific earlier Version.")
+def demote(environment, config_file, env_file, only, target):
+    """Demote the selected Functions."""
+
+    def go() -> None:
+        _, specs, service = _context(environment, config_file, env_file, only)
+        for spec in specs:
+            service.demote(spec.function_name, target)
+
+    _run(go)

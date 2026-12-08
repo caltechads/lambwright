@@ -1,0 +1,61 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/ruff check *)",
+      "Bash(.venv/bin/pytest *)",
+      "Bash(.venv/bin/mypy *)",
+      "Bash(rtk .venv/bin/ruff check *)",
+      "Bash(rtk .venv/bin/pytest *)",
+      "Bash(rtk .venv/bin/mypy *)",
+      "Bash(make napoleon-gate)",
+      "Bash(grep *)",
+      "Bash(egrep *)",
+      "Bash(fgrep *)",
+      "Bash(rg *)",
+      "Bash(sed -n *)",
+      "Bash(awk *)",
+      "Bash(rtk git status)",
+      "Bash(rtk git log *)",
+      "Bash(rtk git diff *)",
+      "Bash(rtk git show *)",
+      "Bash(rtk git check-ignore *)",
+      "Bash(rtk gain)",
+      "Bash(rtk gain --history)",
+      "mcp__code-index__search_code_advanced",
+      "mcp__code-index__set_project_path",
+      "mcp__code-index__find_files",
+      "mcp__code-index__refresh_index",
+      "mcp__code-index__build_deep_index",
+      "mcp__code-index__search_code_advanced",
+      "mcp__code-index__get_file_summary",
+      "mcp__context7__query-docs",
+      "mcp__context7__resolve-library-id",
+      "mcp__package-registry-mcp__get-pypi-package-details",
+      "Bash(/Users/cmalek/.claude/plugins/cache/claude-plugins-official/superpowers/6.1.1/skills/subagent-driven-development/scripts/review-package *)",
+      "Bash(~/.claude/plugins/cache/claude-plugins-official/superpowers/6.1.1/skills/subagent-driven-development/scripts/review-package *)",
+      "Skill(fewer-permission-prompts)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash|Grep",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/graphify hook-guard search"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Glob",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "~/.local/bin/graphify hook-guard read"
+          }
+        ]
+      }
+    ]
+  }
+}
