@@ -37,6 +37,7 @@ from .release import (
     _common,
     _parse_env_file,
     _project_version,
+    _Redactor,
     _run,
 )
 
@@ -109,8 +110,10 @@ def _build_specs(environment, config_file, env_file, only, state_gateway):
 def plan(environment, config_file, env_file, only):
     """Print the changes release would make; exit 2 if Preflight finds an error."""
 
+    redactor = _Redactor()
+
     def go() -> int:
-        specs, env, redact = _build_specs(
+        specs, env, redactor.mask = _build_specs(
             environment, config_file, env_file, only, BotocraftStateGateway()
         )
         gateway = BotocraftGateway(env.profile, env.region)
@@ -121,11 +124,11 @@ def plan(environment, config_file, env_file, only):
                 NoReleaseInProgress(gateway),
             ]
         )
-        result = PlanService(gateway, preflight, redact).plan(specs)
+        result = PlanService(gateway, preflight, redactor.mask).plan(specs)
         _print(result)
         return EXIT_CONFIG if result.failed else 0
 
-    code = _run(go)
+    code = _run(go, redactor)
     if code:
         raise SystemExit(code)
 
@@ -136,19 +139,26 @@ def plan(environment, config_file, env_file, only):
 def status(ctx, environment, config_file, env_file, only):
     """Print each Function's live Version, routing, image and Versions."""
 
+    redactor = _Redactor()
+
     def go() -> None:
-        specs, env, _ = _build_specs(
+        specs, env, redactor.mask = _build_specs(
             environment, config_file, env_file, only, BotocraftStateGateway()
         )
         rows = StatusService(BotocraftGateway(env.profile, env.region)).status(specs)
         if ctx.obj.get("output") == "json":
-            click.echo(json.dumps([asdict(r) for r in rows]))
+            # Masking is a plain str.replace: a value whose escaped form differs
+            # (quotes, backslashes in JSON) can survive it.
+            click.echo(redactor.mask(json.dumps([asdict(r) for r in rows])))
             return
         for row in rows:
             routing = ", ".join(f"{v}={w}" for v, w in row.routing.items()) or "-"
             click.echo(
-                f"{row.function}: live={row.live_version} routing={routing} "
-                f"image={row.image_uri or '-'} versions={','.join(row.versions) or '-'}"
+                redactor.mask(
+                    f"{row.function}: live={row.live_version} routing={routing} "
+                    f"image={row.image_uri or '-'} "
+                    f"versions={','.join(row.versions) or '-'}"
+                )
             )
 
-    _run(go)
+    _run(go, redactor)

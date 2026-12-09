@@ -11,10 +11,16 @@ from lambwright.models.config import Config
 from lambwright.services.config_loader import load_config
 from lambwright.services.gateway import BotocraftGateway, BotocraftStateGateway
 from lambwright.services.lookups import TerraformLookups
-from lambwright.services.validate_service import ValidateService
+from lambwright.services.validate_service import RecordingLookups, ValidateService
 
 from .cli import cli
-from .release import EXIT_CONFIG, _parse_env_file, _project_version, _run
+from .release import (
+    EXIT_CONFIG,
+    _parse_env_file,
+    _project_version,
+    _Redactor,
+    _run,
+)
 
 
 @cli.command(help="Print the JSON Schema for lambwright.yml.")
@@ -32,17 +38,23 @@ def schema() -> None:
 def validate(environment, config_file, env_file, terraform, shells):
     """Print problems; exit 2 if any is an error."""
 
+    redactor = _Redactor()
+
     def go() -> int:
         path = Path(config_file)
         config = load_config(path)
         lookups = (
-            TerraformLookups(config.terraform, BotocraftStateGateway())
+            RecordingLookups(
+                TerraformLookups(config.terraform, BotocraftStateGateway())
+            )
             if config.terraform
             else None
         )
+        if lookups:
+            redactor.mask = lookups.redact
         env = config.environments.get(environment)
         gateway = BotocraftGateway(env.profile, env.region) if env and shells else None
-        problems = ValidateService(lookups, gateway).check(
+        problems = ValidateService(lookups, gateway).check(  # type: ignore[arg-type]
             config,
             environment,
             _project_version(path.resolve().parent),
@@ -58,6 +70,6 @@ def validate(environment, config_file, env_file, terraform, shells):
             click.echo("ok")
         return EXIT_CONFIG if failed else 0
 
-    code = _run(go)
+    code = _run(go, redactor)
     if code:
         raise SystemExit(code)

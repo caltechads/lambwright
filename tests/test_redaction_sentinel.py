@@ -109,6 +109,11 @@ def _write(tmp_path, place):
     return str(tmp_path / "lambwright.yml")
 
 
+@pytest.fixture(autouse=True)
+def _reset_gateway():
+    FakeGateway.exists = True
+
+
 @pytest.fixture
 def consoles(monkeypatch):
     """Replace every rich console the CLI modules hold with in-memory ones."""
@@ -127,8 +132,19 @@ def consoles(monkeypatch):
     return out, err
 
 
-def _invoke(runner, tmp_path, monkeypatch, consoles, *, place, args, gateway, ecr):
-    state = FakeStateGateway({"token": {"value": SENTINEL, "sensitive": True}})
+def _invoke(  # noqa: PLR0913
+    runner,
+    tmp_path,
+    monkeypatch,
+    consoles,
+    *,
+    place,
+    args,
+    gateway,
+    ecr,
+    sensitive=True,
+):
+    state = FakeStateGateway({"token": {"value": SENTINEL, "sensitive": sensitive}})
     for module in (validate_cli, plan_cli, release_cli):
         monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
         monkeypatch.setattr(module, "BotocraftGateway", gateway, raising=False)
@@ -260,3 +276,83 @@ def test_invalid_config_exits_2_naming_the_field(
     )  # fmt: skip
     assert result.exit_code == 2  # noqa: PLR2004
     assert "functions.a.memory" in consoles[1].getvalue()
+
+
+def _everything(seen):
+    return "\n".join(seen)
+
+
+@pytest.mark.parametrize("command", ["plan", "release"])
+def test_control_value_flows_when_not_sensitive_and_is_masked_when_sensitive(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    """Positive control: the capture sees the value, so absence is meaningful."""
+    FakeGateway.exists = True
+    open_result, open_seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=[command, "test"], gateway=FakeGateway, ecr=TagOkEcr,
+        sensitive=False,
+    )  # fmt: skip
+    assert SENTINEL in _everything(open_seen), command
+    assert open_result.exit_code == 0
+
+
+@pytest.mark.parametrize("command", ["plan", "release"])
+def test_sensitive_twin_succeeds_with_output_but_no_value(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    FakeGateway.exists = True
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=[command, "test"], gateway=FakeGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert consoles[0].getvalue() + result.output  # captured something
+    assert SENTINEL not in _everything(seen)
+
+
+class ExplodingEverything(FakeGateway):
+    """Any read fails with a message that echoes the resolved image."""
+
+    def _boom(self, *_a, **_k):
+        msg = f"boom reg/app:{SENTINEL}"
+        raise RuntimeError(msg)
+
+    function_exists = update_status = get_live_configuration = _boom
+    get_alias = list_versions = _boom
+
+
+READ_COMMANDS = {
+    "plan": ["plan", "test"],
+    "status": ["status", "test"],
+    # --terraform: without it no value is read, so none can be known to mask.
+    "validate": ["validate", "test", "--terraform", "--shells"],
+}
+
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+@pytest.mark.parametrize("command", sorted(READ_COMMANDS))
+def test_exploding_gateway_is_masked_in_read_commands(
+    runner, tmp_path, monkeypatch, consoles, command, verbose
+):
+    args = (["--verbose"] if verbose else []) + READ_COMMANDS[command]
+    kwargs = {"place": "image", "args": args, "gateway": ExplodingEverything}
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles, ecr=TagOkEcr, **kwargs
+    )
+    assert result.exit_code == 1
+    assert "RuntimeError" in consoles[1].getvalue()
+    assert SENTINEL not in _everything(seen)
+
+
+@pytest.mark.parametrize("command", sorted(READ_COMMANDS))
+def test_exploding_gateway_control_shows_value_when_not_sensitive(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=READ_COMMANDS[command], gateway=ExplodingEverything,
+        ecr=TagOkEcr, sensitive=False,
+    )  # fmt: skip
+    assert result.exit_code == 1
+    assert SENTINEL in consoles[1].getvalue()
