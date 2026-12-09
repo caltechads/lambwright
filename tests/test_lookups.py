@@ -1,5 +1,7 @@
 """Terraform Lookups against a fake state gateway."""
 
+import json
+
 import pytest
 
 from lambwright.exc import ConfigurationError
@@ -111,3 +113,33 @@ def test_redact_masks_sensitive_numeric_output():
     v, _ = lookups({"o": {"value": 12345, "sensitive": True}}, {"A": "o"})
     assert v.get("A") == "12345"
     assert v.redact("port=12345") == "port=***"
+
+
+#: A value whose repr and JSON forms differ from the raw text.
+ESCAPABLE = 's3cr3t"q\\uote ünï\ncode'
+
+
+@pytest.mark.parametrize(
+    "render",
+    [
+        lambda t: t,
+        lambda t: f"bad {t!r} value",
+        lambda t: repr({"k": [t]}),
+        lambda t: json.dumps({"k": t}),
+        lambda t: json.dumps({"k": t}, ensure_ascii=False),
+    ],
+    ids=["raw", "repr", "nested-repr", "json", "json-unicode"],
+)
+def test_redact_masks_escaped_forms_of_a_sensitive_value(render):
+    v, _ = lookups({"o": {"value": ESCAPABLE, "sensitive": True}}, {"A": "o"})
+    rendered = render(ESCAPABLE)
+    masked = v.redact(rendered)
+    assert "***" in masked
+    assert "s3cr3t" not in masked
+    assert "code" not in masked
+
+
+def test_redact_leaves_escaped_forms_of_non_sensitive_values():
+    v, _ = lookups({"o": {"value": ESCAPABLE, "sensitive": False}}, {"A": "o"})
+    rendered = json.dumps({"k": ESCAPABLE})
+    assert v.redact(rendered) == rendered

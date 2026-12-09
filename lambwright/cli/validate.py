@@ -11,7 +11,7 @@ from lambwright.models.config import Config
 from lambwright.services.config_loader import load_config
 from lambwright.services.gateway import BotocraftGateway, BotocraftStateGateway
 from lambwright.services.lookups import TerraformLookups
-from lambwright.services.validate_service import RecordingLookups, ValidateService
+from lambwright.services.validate_service import ValidateService
 
 from .cli import cli
 from .release import (
@@ -44,17 +44,15 @@ def validate(environment, config_file, env_file, terraform, shells):
         path = Path(config_file)
         config = load_config(path)
         lookups = (
-            RecordingLookups(
-                TerraformLookups(config.terraform, BotocraftStateGateway())
-            )
+            TerraformLookups(config.terraform, BotocraftStateGateway())
             if config.terraform
             else None
         )
-        if lookups:
-            redactor.mask = lookups.redact
         env = config.environments.get(environment)
         gateway = BotocraftGateway(env.profile, env.region) if env and shells else None
-        problems = ValidateService(lookups, gateway).check(  # type: ignore[arg-type]
+        service = ValidateService(lookups, gateway)
+        redactor.mask = service.redact
+        problems = service.check(
             config,
             environment,
             _project_version(path.resolve().parent),

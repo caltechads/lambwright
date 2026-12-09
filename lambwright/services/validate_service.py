@@ -151,8 +151,22 @@ class ValidateService:
         gateway: LambdaGateway | None = None,
     ) -> None:
         """Hold the collaborators."""
-        self._lookups = lookups
+        #: Records what the Lookups read, so their values can be masked.
+        self._recording = RecordingLookups(lookups) if lookups else None
         self._gateway = gateway
+
+    def redact(self, text: str) -> str:
+        """
+        Mask the sensitive Lookup values read by the last ``check``.
+
+        Args:
+            text: Any text that may contain Lookup values.
+
+        Returns:
+            The text with sensitive values masked.
+
+        """
+        return self._recording.redact(text) if self._recording else text
 
     def check(  # noqa: PLR0913
         self,
@@ -215,7 +229,7 @@ class ValidateService:
 
         """
         skipped = _SkippedLookups()
-        recording = RecordingLookups(self._lookups) if self._lookups else None
+        recording = self._recording
         use_real = terraform and recording is not None
         lookups: object = recording if use_real else skipped
         if config.terraform is None:

@@ -146,6 +146,10 @@ class LookupValues:
         """
         Replace every sensitive output value with ``***``.
 
+        The ``repr()``-escaped and JSON-escaped forms of each value are masked
+        too, so a value formatted with ``!r`` or serialized before masking
+        does not survive.
+
         Args:
             text: Any text that may contain Lookup values.
 
@@ -154,9 +158,15 @@ class LookupValues:
 
         """
         secrets = {
-            t
+            form
             for out in self.outputs.values()
             if out.sensitive and (t := _as_text(out.value))
+            for form in (
+                t,
+                repr(t)[1:-1],
+                json.dumps(t)[1:-1],
+                json.dumps(t, ensure_ascii=False)[1:-1],
+            )
         }
         for secret in sorted(secrets, key=len, reverse=True):
             text = text.replace(secret, "***")

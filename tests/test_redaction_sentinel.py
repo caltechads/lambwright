@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import io
+import json
 import sys
 import traceback
+from dataclasses import replace
 
 import pytest
 import yaml
@@ -110,8 +112,8 @@ def _write(tmp_path, place):
 
 
 @pytest.fixture(autouse=True)
-def _reset_gateway():
-    FakeGateway.exists = True
+def _reset_gateway(monkeypatch):
+    monkeypatch.setattr(FakeGateway, "exists", True)
 
 
 @pytest.fixture
@@ -143,8 +145,9 @@ def _invoke(  # noqa: PLR0913
     gateway,
     ecr,
     sensitive=True,
+    value=SENTINEL,
 ):
-    state = FakeStateGateway({"token": {"value": SENTINEL, "sensitive": sensitive}})
+    state = FakeStateGateway({"token": {"value": value, "sensitive": sensitive}})
     for module in (validate_cli, plan_cli, release_cli):
         monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
         monkeypatch.setattr(module, "BotocraftGateway", gateway, raising=False)
@@ -307,7 +310,8 @@ def test_sensitive_twin_succeeds_with_output_but_no_value(
         place="image", args=[command, "test"], gateway=FakeGateway, ecr=TagOkEcr,
     )  # fmt: skip
     assert result.exit_code == 0
-    assert consoles[0].getvalue() + result.output  # captured something
+    captured = consoles[0].getvalue() + consoles[1].getvalue()
+    assert captured + result.output + result.stderr  # captured something
     assert SENTINEL not in _everything(seen)
 
 
@@ -356,3 +360,87 @@ def test_exploding_gateway_control_shows_value_when_not_sensitive(
     )  # fmt: skip
     assert result.exit_code == 1
     assert SENTINEL in consoles[1].getvalue()
+
+
+#: A sentinel whose repr and JSON forms differ from the raw text.
+ESCAPABLE = 'SENTINEL-s3cr3t"q\\uote ünï\ncode'
+
+
+def _live_gateway(value):
+    """A gateway whose live Image URI carries ``value``."""
+
+    class LiveImageGateway(FakeGateway):
+        def get_live_configuration(self, name):
+            return replace(LIVE, image_uri=f"reg/app:{value}")
+
+    return LiveImageGateway
+
+
+STATUS_OUTPUTS = {"text": [], "json": ["--output", "json"]}
+
+
+@pytest.mark.parametrize("value", [SENTINEL, ESCAPABLE], ids=["plain", "escapable"])
+@pytest.mark.parametrize("output", sorted(STATUS_OUTPUTS))
+def test_status_masks_a_sensitive_live_image(
+    runner, tmp_path, monkeypatch, consoles, output, value
+):
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="environment", args=[*STATUS_OUTPUTS[output], "status", "test"],
+        gateway=_live_gateway(value), ecr=TagOkEcr, value=value,
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert "reg/app:***" in result.output
+    if output == "json":
+        [row] = json.loads(result.output)
+        assert row["image_uri"] == "reg/app:***"
+    for text in seen:
+        assert "SENTINEL-s3cr3t" not in text, (output, text)
+
+
+@pytest.mark.parametrize("value", [SENTINEL, ESCAPABLE], ids=["plain", "escapable"])
+@pytest.mark.parametrize("output", sorted(STATUS_OUTPUTS))
+def test_status_control_shows_a_non_sensitive_live_image(
+    runner, tmp_path, monkeypatch, consoles, output, value
+):
+    result, _, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="environment", args=[*STATUS_OUTPUTS[output], "status", "test"],
+        gateway=_live_gateway(value), ecr=TagOkEcr, value=value, sensitive=False,
+    )  # fmt: skip
+    assert result.exit_code == 0
+    if output == "json":
+        [row] = json.loads(result.output)
+        assert row["image_uri"] == f"reg/app:{value}"
+    else:
+        assert f"image=reg/app:{value}" in result.output
+
+
+class ReprExplodingGateway(FakeGateway):
+    """Fails with a message that embeds ``repr()`` of the value, as botocore does."""
+
+    value = ESCAPABLE
+
+    def get_alias(self, name, alias):
+        msg = f"bad parameter {self.value!r}"
+        raise RuntimeError(msg)
+
+
+@pytest.mark.parametrize("sensitive", [True, False], ids=["sensitive", "control"])
+def test_verbose_traceback_masks_a_repr_escaped_value(
+    runner, tmp_path, monkeypatch, consoles, sensitive
+):
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="environment", args=["--verbose", "status", "test"],
+        gateway=ReprExplodingGateway, ecr=TagOkEcr, value=ESCAPABLE,
+        sensitive=sensitive,
+    )  # fmt: skip
+    assert result.exit_code == 1
+    err = consoles[1].getvalue()
+    assert "Traceback" in err
+    if sensitive:
+        assert "bad parameter '***'" in err
+        assert all("SENTINEL-s3cr3t" not in text for text in seen)
+    else:
+        assert repr(ESCAPABLE)[1:-1] in err

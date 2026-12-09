@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import asdict
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
 import click
 from pydantic import ValidationError
@@ -29,6 +30,9 @@ from lambwright.services.validate_service import (
     RecordingLookups,
     validation_locations,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 from .cli import cli
 from .release import (
@@ -60,6 +64,27 @@ def _print(result: PlanResult) -> None:
             if result.notes
             else "no changes"
         )
+
+
+def _mask_strings(data: Any, mask: Callable[[str], str]) -> Any:
+    """
+    Mask every string in nested lists and dicts, keys included.
+
+    Args:
+        data: Plain data, as from ``dataclasses.asdict``.
+        mask: Masks one string.
+
+    Returns:
+        A copy with every string masked.
+
+    """
+    if isinstance(data, str):
+        return mask(data)
+    if isinstance(data, dict):
+        return {_mask_strings(k, mask): _mask_strings(v, mask) for k, v in data.items()}
+    if isinstance(data, list | tuple):
+        return [_mask_strings(item, mask) for item in data]
+    return data
 
 
 def _build_specs(environment, config_file, env_file, only, state_gateway):
@@ -147,9 +172,9 @@ def status(ctx, environment, config_file, env_file, only):
         )
         rows = StatusService(BotocraftGateway(env.profile, env.region)).status(specs)
         if ctx.obj.get("output") == "json":
-            # Masking is a plain str.replace: a value whose escaped form differs
-            # (quotes, backslashes in JSON) can survive it.
-            click.echo(redactor.mask(json.dumps([asdict(r) for r in rows])))
+            # Mask the raw values before json.dumps escapes them.
+            masked = _mask_strings([asdict(r) for r in rows], redactor.mask)
+            click.echo(redactor.mask(json.dumps(masked)))
             return
         for row in rows:
             routing = ", ".join(f"{v}={w}" for v, w in row.routing.items()) or "-"
