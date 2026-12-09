@@ -67,7 +67,10 @@ can use:
 An unknown ``${lambwright.x}`` is an error that lists the known names.
 ``env_files:`` (on an Environment or a Function) names the Env files that supply
 ``${env.X}``, and ``secrets:`` (at project level or in a Function) declares Secrets; see
-:doc:`/overview/secrets`. ``${env.X}`` comes only from the Env files.
+:doc:`/overview/secrets`. ``${env.X}`` comes only from the Env files. The files are
+UTF-8 ``KEY=value`` lines with no quoting (quotes become part of the value), and they are
+read only when a value is needed: for ``${env.X}`` in ``image`` or a Function's settings,
+and by ``secrets create``, ``update`` and ``diff`` for Secret values.
 
 Per-Environment Overrides
 ^^^^^^^^^^^^^^^^^^^^^^^^^

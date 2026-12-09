@@ -29,16 +29,20 @@ Enhancements
   Release failures still exit 1. For a project with several Functions, Preflight
   runs for each Function inside the release loop.
 - ``promote``, ``demote`` and ``status`` read the Terraform state (credentials from
-  ``terraform.profile``) and load the Env files the configuration lists, when the file
-  uses ``${terraform.*}`` or ``${env.*}``, because they resolve the whole configuration
-  to compute Function names. An expired state-bucket session, or a machine without the
-  git-ignored Env file, therefore makes ``demote`` fail (exit 2) during an incident
-  rollback.
+  ``terraform.profile``) when the file uses ``${terraform.*}``, and a selected Function's
+  Env files when ``image`` or that Function's settings use ``${env.*}``, because they
+  resolve the whole configuration to compute Function names. An expired state-bucket
+  session, or in that case a machine without the git-ignored Env file, therefore makes
+  ``demote`` fail (exit 2) during an incident rollback.
 - Add ``env_files:`` (a string or a list) on an Environment and on a Function. The
   Environment's files come first and the Function's follow, so the Function wins. Paths
   resolve against the directory of ``lambwright.yml``. Env files now come from the
-  configuration; the commands take no ``--env-file`` option. Every command that loads the
-  file reads them, so they must exist where the command runs.
+  configuration; the commands take no ``--env-file`` option. A file is read only when a
+  value is needed: for ``${env.X}`` in ``image`` or a Function's settings, and by
+  ``secrets create``, ``update`` and ``diff`` for Secret values. ``release``, ``promote``,
+  ``demote``, ``plan``, ``status``, ``validate``, ``secrets show``, ``secrets delete`` and
+  ``secrets sync`` need no Env file when ``${env.X}`` appears only in Secrets. An Env file
+  is UTF-8 ``KEY=value`` lines; quotes are kept as part of the value.
 - Add ``secrets:`` at project level and per Function, with ``default_kms_key_arn`` and a
   per-Secret ``kms_key_arn``. Each value must be one ``${env.NAME}`` reference. Secrets
   are SecureStrings at ``/<project>/<environment>/<KEY>`` or
@@ -48,7 +52,10 @@ Enhancements
   Lambda call; a missing parameter refuses the Release.
 - Add ``lambwright secrets create|update|show|diff|delete ENVIRONMENT`` with ``--config``
   and ``--function``, and ``lambwright secrets sync ENVIRONMENT --function NAME --output
-  PATH``, which writes the live Version's pinned Secrets to a 0600 file.
+  PATH``, which writes the live Version's pinned Secrets to a 0600 file. ``sync`` refuses
+  an output whose file or ``.bak`` is a listed Env file.
+- ``plan`` treats an unpinned ``ssm:<path>`` as equal to a live ``ssm:<path>:<n>``,
+  because Release pins it.
 - Mask the values of the ``${env.X}`` keys the configuration references as ``***`` in all
   output, including errors and ``--verbose`` tracebacks.
 - A project Secret takes its value from the Environment's ``env_files`` only, and an

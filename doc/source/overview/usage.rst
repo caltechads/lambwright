@@ -52,12 +52,13 @@ Common options available for all commands:
 Project Commands
 ----------------
 
-These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status`` and
-``release`` take an Environment and share the option ``--config`` (default
-``lambwright.yml``). ``${env.X}`` values come from the ``env_files`` the configuration
-names (see :doc:`/overview/secrets`); there is no ``--env-file`` option. ``schema``
-takes neither. ``plan``, ``status`` and ``release`` also take ``--function``
-(repeatable) to limit the Functions. Exit codes: 0 ok, 1 failure, 2 bad
+These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status``,
+``release``, ``promote`` and ``demote`` take an Environment and share the option
+``--config`` (default ``lambwright.yml``). ``${env.X}`` values come from the
+``env_files`` the configuration names (see :doc:`/overview/secrets`); there is no
+``--env-file`` option. ``schema`` takes neither. ``plan``, ``status``, ``release``,
+``promote`` and ``demote`` also take ``--function`` (repeatable) to limit the
+Functions. Exit codes: 0 ok, 1 failure, 2 bad
 configuration or a failed check (including a Preflight failure in ``release``),
 3 timeout, 4 conflict.
 
@@ -65,10 +66,11 @@ configuration or a failed check (including a Preflight failure in ``release``),
 
    ``promote``, ``demote`` and ``status`` resolve the whole configuration only to
    compute the Function names. When the file uses ``${terraform.*}`` they read the
-   Terraform state (with the credentials of ``terraform.profile``), and they load the
-   Env files the configuration lists, which must exist where the command runs. For an
-   incident rollback this means an expired state-bucket session, or a machine without the
-   git-ignored Env file, makes ``demote`` fail (exit 2) until it is fixed.
+   Terraform state (with the credentials of ``terraform.profile``). They read the Env
+   files only when ``image`` or a selected Function's settings use ``${env.X}``; a
+   Secret's ``${env.X}`` is never read by them. For an incident rollback this means an
+   expired state-bucket session, or, in that case, a machine without the git-ignored Env
+   file, makes ``demote`` fail (exit 2) until it is fixed.
 
 validate
 ^^^^^^^^
@@ -156,8 +158,11 @@ Writes and inspects the Secrets in ``lambwright.yml``. ``create``, ``update``, `
 it selects Functions, and the project Secrets they use are always included, so
 ``delete --function`` also deletes those shared parameters).
 ``sync`` takes ``--function`` and ``--output`` and writes a local ``NAME=value`` file
-(mode 0600) from the live Version's pinned parameters. Values are never printed. Exit 2 is
-a configuration error, exit 1 a failure. See :doc:`/overview/secrets`.
+(mode 0600) from the live Version's pinned parameters; it does not need the Env files.
+``create``, ``update`` and ``diff`` read the Env files that supply the selected Secrets.
+Values are never printed. Exit 2 is a configuration error, a refused ``create`` or
+``update`` or a read AWS refuses; exit 1 is a write that fails after writing started.
+See :doc:`/overview/secrets`.
 
 Group1 Commands
 ---------------

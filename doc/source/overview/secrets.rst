@@ -78,8 +78,46 @@ Env file layering
 - ``${lambwright.*}`` and the bare ``${environment}`` and ``${version}`` are replaced
   inside a path. ``${env.*}`` and ``${terraform.*}`` are not.
 - A listed file that does not exist is an error that names the path. A ``${env.X}`` with
-  no value is an error that names the key.
+  no value is an error that names the key. A file is read only when its values are
+  needed; see `When the files are read`_.
 - There is no ``--env-file`` option: the files come from the configuration.
+
+Env file format
+^^^^^^^^^^^^^^^
+
+An Env file is UTF-8 text with one ``KEY=value`` per line:
+
+- Blank lines and lines that start with ``#`` are skipped, and so is a line without
+  ``=``.
+- The first ``=`` splits the line. Whitespace around the key and around the value is
+  removed; whitespace inside the value is kept.
+- Nothing else is interpreted: there is no quoting, no escaping, no ``export`` prefix,
+  no multi-line value and no ``${...}`` expansion. ``export KEY=v`` defines a key named
+  ``export KEY``.
+- A file that is not valid UTF-8 is an error (exit 2) that names the file and shows
+  none of its contents.
+
+.. warning::
+
+   Quotes are part of the value. ``DB_PASSWORD="abc"`` stores ``"abc"``, quotes
+   included, in Parameter Store, and the Function receives the quotes too. Write
+   ``DB_PASSWORD=abc``. ``secrets sync`` writes values the same way, unquoted.
+
+When the files are read
+^^^^^^^^^^^^^^^^^^^^^^^
+
+The Env files are read only when a command needs their values:
+
+- ``secrets create``, ``update`` and ``diff`` read the files that supply the selected
+  Secrets.
+- Any command reads a Function's files when that Function's settings (its
+  ``environment:``, other fields, or its ``per_environment_overrides`` for the
+  Environment) use ``${env.X}``, and the Environment's files when ``image`` does.
+- Otherwise nothing is read. ``release``, ``promote``, ``demote``, ``plan``,
+  ``status``, ``validate``, ``secrets show``, ``secrets delete`` and ``secrets sync`` work
+  without the files when ``${env.X}`` appears only in Secrets, as in a CI job or on a
+  machine that lacks the git-ignored files. A Release never needs a Secret's value: it
+  pins the ``ssm:`` path.
 
 Limits
 ^^^^^^
@@ -88,9 +126,10 @@ Limits
   ``env_files`` only. A Function Secret takes its value from that Function's layered values.
 - An Environment-level ``env_files`` path that uses ``${lambwright.function}`` fails for
   project Secrets and for ``${env.X}`` in ``image``. ADR 0005 does not describe this.
-- ``promote``, ``demote``, ``status`` and the other commands load the Env files too, so
-  they must exist where the command runs. A rollback on a machine that lacks the
-  git-ignored Env file exits 2.
+- When ``image`` or a Function's settings use ``${env.X}``, every command that resolves
+  that Function needs its Env files where it runs, ``demote`` included: a rollback on a
+  machine that lacks the git-ignored file exits 2. Keeping ``${env.X}`` in Secrets only
+  avoids this.
 
 Commands
 --------
@@ -108,7 +147,10 @@ All take an Environment and ``--config`` (default ``lambwright.yml``). All but `
 ``--function`` (repeatable). ``--function`` selects Functions, and the project Secrets those
 Functions use are always included; with none, they act on the project scope and every
 Function.
-Exit codes: 2 for a configuration error, 1 for a failure.
+Exit codes: 2 for a configuration error, a refused ``create`` or ``update`` (a value that
+differs, a missing parameter) or a read that AWS refuses; all of these stop before the
+first write. 1 when a write fails once writing has started (the message lists what was
+already written) and for a parameter missing during a Release.
 
 - ``create`` writes parameters that do not exist. It fails if one exists with a different
   value; an identical existing value is skipped.
@@ -128,10 +170,13 @@ Exit codes: 2 for a configuration error, 1 for a failure.
 - ``sync`` needs ``--function`` and ``--output``. It reads the live Version's environment
   and each pinned parameter version, and writes ``NAME=value`` lines to ``--output`` with
   mode 0600. Only the SSM-backed variables are written. An existing file is kept as
-  ``<output>.bak``. It never overwrites a listed Env file, and rejects a value that
-  contains a newline.
-- Only ``lambwright secrets`` stops with "no secrets defined" when the file has none.
-  Every other command works without a ``secrets:`` section.
+  ``<output>.bak``. It refuses an ``--output`` whose file or ``.bak`` is a listed Env
+  file, rejects a value that contains a newline, and does not read the Env files. When
+  the existing ``--output`` is a symbolic link, the link is renamed to ``.bak`` and its
+  target is left untouched.
+- ``secrets create``, ``update``, ``diff``, ``show`` and ``delete`` stop with "no secrets
+  defined" (exit 2) when the file has none. ``sync`` and every other command work without
+  a ``secrets:`` section.
 
 Redaction
 ---------
@@ -152,4 +197,6 @@ on the key. In addition:
 - ``create`` and ``update`` need ``ssm:PutParameter`` and, on the KMS key,
   ``kms:Encrypt`` and ``kms:GenerateDataKey``.
 - ``delete`` needs ``ssm:DeleteParameter``.
-- ``show``, ``diff`` and ``sync`` need nothing more.
+- ``show`` and ``diff`` need nothing more.
+- ``sync`` also reads the live Version: ``lambda:GetAlias`` and
+  ``lambda:GetFunctionConfiguration`` on the Function.

@@ -55,7 +55,7 @@ Where a **Secret** is declared: the project (`/<project>/<environment>/<KEY>`, s
 _Avoid_: Namespace, level
 
 **Env file**:
-A local, git-ignored file of `KEY=value` lines that supplies values referenced as `${env.X}` and the values `lambwright secrets` writes. The config names the files explicitly per Environment and per Function; they are merged in list order, and a later file overrides an earlier one, so a shared file can come first and a project file last.
+A local, git-ignored file of `KEY=value` lines that supplies values referenced as `${env.X}` and the values `lambwright secrets` writes. The config names the files explicitly per Environment and per Function; they are merged in list order, and a later file overrides an earlier one, so a shared file can come first and a project file last. Each line is UTF-8 `KEY=value` with no quoting: quotes become part of the value. A command reads the files only when it needs their values: for `${env.X}` in the Image or a Function's settings, or for Secret values in `secrets create`, `update` and `diff`.
 
 **Statefile**:
 The Terraform state, read-only, that records the values Terraform produced for a workspace. Lambwright reads it and never writes or applies it.
@@ -68,10 +68,10 @@ _Avoid_: Output (when meaning the config name)
 A source (schedule, queue, URL) that invokes a Function through **Live**. Declared in Terraform, never by lambwright.
 
 **Plan**:
-A read-only preview of a Release: the command, memory, timeout, ephemeral storage and environment changes against the live configuration (environment values are shown as `***`), plus Preflight. It cannot compare the live Image yet, so it says so. It writes nothing.
+A read-only preview of a Release: the command, memory, timeout, ephemeral storage and environment changes against the live configuration (environment values are shown as `***`), plus Preflight. An unpinned `ssm:<path>` counts as equal to a live `ssm:<path>:<n>`, since the Release pins it; the Plan does not read the current version, so a Secret rotated since the last Release is not shown as a change. It cannot compare the live Image yet, so it says so. It writes nothing.
 
 **Preflight**:
-The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. A Release also pins each Secret's `ssm:<path>` to its current version before any write, and a missing parameter refuses it.
+The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. Pinning Secrets is not a Preflight check: it is a separate Release step that pins each `ssm:<path>` to its current version before any mutating Lambda call, and a missing parameter refuses the Release (exit 1).
 
 ## Relationships
 
