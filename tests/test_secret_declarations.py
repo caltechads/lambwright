@@ -35,7 +35,9 @@ def make(secrets=None, functions=None, environments=None):
 
 
 def declared(cfg, function="a", environment="test"):
-    return SecretDeclarations(cfg, environment, FakeReader()).for_function(function)
+    return SecretDeclarations(cfg, environment, "2.0", FakeReader()).for_function(
+        function
+    )
 
 
 def test_project_secret_path():
@@ -184,3 +186,46 @@ def test_two_functions_get_distinct_paths_for_same_key():
     )
     assert declared(cfg, "a")[0].path == "/myapp/test/a/TOKEN"
     assert declared(cfg, "b")[0].path == "/myapp/test/b/TOKEN"
+
+
+def test_version_placeholders_are_replaced_in_project_key():
+    cfg = make(
+        {"default_kms_key_arn": "k/${lambwright.version}/${version}", "A": "${env.A}"}
+    )
+    assert declared(cfg)[0].kms_key_arn == "k/2.0/2.0"
+
+
+def test_version_placeholders_are_replaced_in_function_key():
+    cfg = make(
+        functions={
+            "a": {
+                "secrets": {
+                    "default_kms_key_arn": "k/${lambwright.version}/${version}",
+                    "A": {"value": "${env.A}", "kms_key_arn": "o/${version}"},
+                    "B": "${env.B}",
+                }
+            }
+        }
+    )
+    keys = {s.name: s.kms_key_arn for s in declared(cfg)}
+    assert keys == {"A": "o/2.0", "B": "k/2.0/2.0"}
+
+
+def test_env_placeholder_in_key_is_rejected():
+    cfg = make({"default_kms_key_arn": "${env.K}", "A": "${env.A}"})
+    with pytest.raises(ConfigurationError, match="env.K"):
+        declared(cfg)
+
+
+def test_project_default_required_even_if_every_secret_has_its_own_key():
+    cfg = make({"A": {"value": "${env.A}", "kms_key_arn": KEY_S}})
+    with pytest.raises(ConfigurationError, match="default_kms_key_arn"):
+        declared(cfg)
+
+
+def test_function_default_required_even_if_every_secret_has_its_own_key():
+    cfg = make(
+        functions={"a": {"secrets": {"A": {"value": "${env.A}", "kms_key_arn": KEY_S}}}}
+    )
+    with pytest.raises(ConfigurationError, match=r"functions\.a\.secrets"):
+        declared(cfg)

@@ -179,3 +179,11 @@ def test_settings_has_no_secrets_key():
     cfg = with_secrets(secrets={"default_kms_key_arn": KMS, "A": "${env.A}"})
     (spec,) = resolve(cfg, "test", "1.0")
     assert "secrets" not in spec.settings()
+
+
+def test_resolve_replaces_version_in_key_arn():
+    cfg = with_secrets(
+        secrets={"default_kms_key_arn": "k/${lambwright.version}", "A": "${env.A}"}
+    )
+    (spec,) = resolve(cfg, "test", "1.0")
+    assert spec.secrets[0].kms_key_arn == "k/1.0"

@@ -250,7 +250,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
         SecretDeclarations,
     )
 
-    declarations = SecretDeclarations(config, environment, state)
+    declarations = SecretDeclarations(config, environment, version, state)
     specs = []
     for name, fn in config.functions.items():
         if only and name not in only:

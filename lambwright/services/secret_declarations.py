@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Literal
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import SecretSpec
 from lambwright.services.config_loader import _replace
+from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
     from lambwright.models.config import Config, SecretsBlock
@@ -23,6 +24,7 @@ class SecretDeclarations:
     Args:
         config: The loaded file.
         environment: The Environment name.
+        version: The project version.
         lookups: Answers ``${terraform.X}`` in KMS key ARNs.
 
     Raises:
@@ -31,7 +33,9 @@ class SecretDeclarations:
 
     """
 
-    def __init__(self, config: Config, environment: str, lookups: LookupReader) -> None:
+    def __init__(
+        self, config: Config, environment: str, version: str, lookups: LookupReader
+    ) -> None:
         """
         Check every ``secrets:`` section, then hold the collaborators.
 
@@ -45,6 +49,8 @@ class SecretDeclarations:
         self._config = config
         #: The Environment name.
         self._environment = environment
+        #: The built-in replacement values.
+        self._replacements = ReplacementValues(config.project, environment, version)
         #: Answers ``${terraform.X}`` in KMS key ARNs.
         self._lookups = lookups
         self._check_sections()
@@ -165,13 +171,7 @@ class SecretDeclarations:
         project = self._config.secrets
         arn = own or block.default_kms_key_arn or project.default_kms_key_arn
         assert arn is not None  # noqa: S101  (checked in __init__)
-        values = {
-            "lambwright.project": self._config.project,
-            "lambwright.environment": self._environment,
-            "lambwright.function": function,
-            "environment": self._environment,
-        }
-        return _replace(arn, values, self._lookups)
+        return _replace(arn, self._replacements.values(function), self._lookups)
 
     def _check_clash(self, name: str, found: dict[str, SecretSpec]) -> None:
         """
