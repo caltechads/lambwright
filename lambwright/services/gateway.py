@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING, NoReturn, Protocol
 
 if TYPE_CHECKING:
     from lambwright.models.config import FunctionSpec
@@ -435,3 +435,195 @@ class BotocraftStateGateway:
         except (ClientError, BotoCoreError) as err:
             msg = f"cannot read s3://{bucket}/{key}: {err}"
             raise ConfigurationError(msg) from err
+
+
+@dataclass(frozen=True)
+class StoredParameter:
+    """A SecureString Parameter as read from Parameter Store."""
+
+    #: The decrypted value; kept out of ``repr`` so it never reaches a log.
+    value: str = field(repr=False)
+    #: The Parameter Store version number.
+    version: int
+
+
+class ParameterGateway(Protocol):
+    """What the Secret services need from SSM Parameter Store."""
+
+    def get(self, name: str) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        Returns:
+            The value and version, or ``None`` if it does not exist.
+
+        """
+
+    def put(self, name: str, value: str, kms_key_arn: str) -> int:
+        """
+        Create or overwrite a SecureString under a KMS key.
+
+        Args:
+            name: The Parameter name.
+            value: The secret value.
+            kms_key_arn: The KMS key that encrypts the value.
+
+        Returns:
+            The new version number.
+
+        """
+
+    def delete(self, name: str) -> None:
+        """
+        Delete a Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        """
+
+
+class BotocraftParameterGateway:
+    """
+    ``ParameterGateway`` over botocraft's ``Parameter``.
+
+    Needs ``ssm:GetParameters``, ``ssm:PutParameter`` and ``ssm:DeleteParameter``;
+    botocraft's ``get`` is not used because it also calls
+    ``ssm:ListTagsForResource``.
+
+    Args:
+        profile: AWS profile.
+        region: AWS region.
+
+    """
+
+    def __init__(self, profile: str, region: str) -> None:
+        """
+        Bind botocraft's Parameter manager to a session for the Environment.
+
+        Args:
+            profile: AWS profile.
+            region: AWS region.
+
+        """
+        import boto3  # noqa: PLC0415
+        from botocraft.services.ssm import Parameter  # noqa: PLC0415
+
+        session = boto3.Session(profile_name=profile, region_name=region)
+        #: botocraft's manager for SSM Parameters.
+        self._params = Parameter.objects.using(session)
+
+    @staticmethod
+    def parameter_model(name: str, value: str):
+        """
+        Build the minimal model sent to ``put_parameter``.
+
+        Args:
+            name: The Parameter name.
+            value: The secret value.
+
+        Returns:
+            A ``Parameter`` of type ``SecureString`` with nothing else set.
+
+        """
+        from botocraft.services.ssm import Parameter  # noqa: PLC0415
+
+        return Parameter(Name=name, Value=value, Type="SecureString")
+
+    @staticmethod
+    def _fail(action: str, name: str, err: Exception) -> NoReturn:
+        """
+        Raise a ``ConfigurationError`` for an AWS error, never echoing a value.
+
+        Args:
+            action: What was attempted (``read``, ``write`` or ``delete``).
+            name: The Parameter name.
+            err: The botocore error.
+
+        Raises:
+            ConfigurationError: Always; names the Parameter and the AWS error code.
+
+        """
+        from lambwright.exc import ConfigurationError  # noqa: PLC0415
+
+        code = getattr(err, "response", {}).get("Error", {}).get("Code", "")
+        msg = f"cannot {action} parameter {name}: {code or type(err).__name__}"
+        raise ConfigurationError(msg) from None
+
+    def get(self, name: str) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        Returns:
+            The value and version, or ``None`` if the Parameter does not exist.
+
+        Raises:
+            ConfigurationError: If SSM refuses the read.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+
+        try:
+            found = self._params.get_many([name], WithDecryption=True)
+        except ClientError as err:
+            if err.response.get("Error", {}).get("Code") == "ParameterNotFound":
+                return None
+            self._fail("read", name, err)
+        except BotoCoreError as err:
+            self._fail("read", name, err)
+        params = list(found or [])  # type: ignore[arg-type]
+        if not params:
+            return None
+        return StoredParameter(
+            value=str(params[0].Value), version=int(params[0].Version)
+        )
+
+    def put(self, name: str, value: str, kms_key_arn: str) -> int:
+        """
+        Create the Parameter, or overwrite it, encrypted under ``kms_key_arn``.
+
+        Args:
+            name: The Parameter name.
+            value: The secret value.
+            kms_key_arn: The KMS key that encrypts the value.
+
+        Returns:
+            The new version number.
+
+        Raises:
+            ConfigurationError: If SSM refuses the write.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+
+        exists = self.get(name) is not None
+        model = self.parameter_model(name, value)
+        try:
+            # ``create`` cannot send ``Overwrite``; ``update`` can, for both cases.
+            return int(self._params.update(model, KeyId=kms_key_arn, Overwrite=exists))
+        except (ClientError, BotoCoreError) as err:
+            self._fail("write", name, err)
+
+    def delete(self, name: str) -> None:
+        """
+        Delete a Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        Raises:
+            ConfigurationError: If SSM refuses the delete.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+
+        try:
+            self._params.delete(name)
+        except (ClientError, BotoCoreError) as err:
+            self._fail("delete", name, err)

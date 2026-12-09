@@ -15,3 +15,40 @@ class FakeStateGateway:
     def read(self, bucket, key, profile, region) -> bytes:
         self.calls.append((bucket, key, profile, region))
         return self.state
+
+
+class FakeParameterGateway:
+    """In-memory ``ParameterGateway``; never shows values in its repr."""
+
+    def __init__(self) -> None:
+        self._history: dict[str, list[str]] = {}
+        #: Every ``put`` as ``(name, kms_key_arn)``.
+        self.puts: list[tuple[str, str]] = []
+
+    def __repr__(self) -> str:
+        return f"FakeParameterGateway(names={sorted(self._history)})"
+
+    def get(self, name):
+        from lambwright.services.gateway import StoredParameter
+
+        versions = self._history.get(name)
+        if not versions:
+            return None
+        return StoredParameter(value=versions[-1], version=len(versions))
+
+    def get_version(self, name, version):
+        from lambwright.services.gateway import StoredParameter
+
+        versions = self._history.get(name, [])
+        if not 1 <= version <= len(versions):
+            return None
+        return StoredParameter(value=versions[version - 1], version=version)
+
+    def put(self, name, value, kms_key_arn) -> int:
+        self.puts.append((name, kms_key_arn))
+        versions = self._history.setdefault(name, [])
+        versions.append(value)
+        return len(versions)
+
+    def delete(self, name) -> None:
+        self._history.pop(name, None)
