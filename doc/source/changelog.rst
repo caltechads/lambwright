@@ -7,6 +7,8 @@ CHANGELOG
 Enhancements
 ^^^^^^^^^^^^
 
+- The Lambda function name of a Function is ``<project>-<function>-<environment>``, for
+  example ``myapp-hello-test``.
 - Document that the ECR repository should use immutable image tags, because a Release
   names an Image by its tag. Lambwright does not check tag mutability.
 - Add a ``terraform:`` block to ``lambwright.yml`` that names one statefile
