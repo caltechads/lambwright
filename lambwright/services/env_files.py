@@ -167,7 +167,8 @@ class EnvFileLayers:
         Raises:
             ConfigurationError: If a path holds a placeholder with no value
                 (such as ``${env.X}`` or ``${terraform.X}``) or a file is
-                missing or unreadable.
+                missing, unreadable or not UTF-8; the message names the file
+                and none of its contents.
 
         """
         values: dict[str, str] = {}
@@ -175,10 +176,15 @@ class EnvFileLayers:
         for raw in paths:
             path = self._resolve(raw, replacements)
             try:
-                text = path.read_text()
+                text = path.read_text(encoding="utf-8")
             except OSError as exc:
                 msg = f"cannot read Env file {path}: {exc.strerror or 'error'}"
                 raise ConfigurationError(msg) from exc
+            except UnicodeDecodeError:
+                # The decode error quotes a byte of the file and its offset,
+                # which may be part of a Secret: name the file only.
+                msg = f"cannot read Env file {path}: it is not UTF-8"
+                raise ConfigurationError(msg) from None
             for key, value in _parse(text).items():
                 values[key] = value
                 origin[key] = str(path)

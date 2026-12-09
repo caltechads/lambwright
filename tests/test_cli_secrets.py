@@ -543,3 +543,19 @@ def test_validate_reports_a_missing_env_file_only_when_values_are_needed(
     assert bad.exit_code == 2  # noqa: PLR2004
     assert ".env.test" in bad.output
 
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+def test_non_utf8_env_file_exits_2_naming_only_the_file(  # noqa: PLR0913
+    runner, tmp_path, params, errors, verbose
+):
+    cfg = secret_only_no_env_file(tmp_path)
+    (tmp_path / ".env.test").write_bytes(b"DB_PW=p\xe9ssw0rd\n")
+    args = ["--verbose"] if verbose else []
+    result = runner.invoke(cli, [*args, "secrets", "create", "test", "--config", cfg])
+    assert result.exit_code == 2  # noqa: PLR2004
+    text = everything(result, errors)
+    assert ".env.test" in errors[1].getvalue()
+    assert "UTF-8" in errors[1].getvalue()
+    for leak in ("0xe9", "\\xe9", "\xe9", "ssw0rd", "position", "Traceback"):
+        assert leak not in text, leak
+    assert params.puts == []

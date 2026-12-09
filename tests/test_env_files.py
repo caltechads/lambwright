@@ -233,3 +233,33 @@ def test_a_consumed_short_secret_is_still_masked(tmp_path: Path) -> None:
     layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
     layers.for_function("a")
     assert layers.redact("pin 42 debug 1") == "pin *** debug 1"
+
+
+def test_non_utf8_file_names_the_file_and_none_of_its_bytes(tmp_path: Path) -> None:
+    (tmp_path / "e.env").write_bytes(b"DB_PW=p\xe9ssw0rd\n")
+    with pytest.raises(ConfigurationError) as info:
+        EnvFileLayers(tmp_path).load(["e.env"], REPL)
+    message = str(info.value)
+    assert "e.env" in message
+    assert "UTF-8" in message
+    for leak in ("0xe9", "\\xe9", "\xe9", "ssw0rd", "position"):
+        assert leak not in message
+    assert info.value.__cause__ is None
+    assert info.value.__suppress_context__
+
+
+def test_files_are_read_as_utf8_whatever_the_locale(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The encoding is named, never left to the locale."""
+    (tmp_path / "e.env").write_bytes("K=caf\u00e9\n".encode())
+    asked: list[str | None] = []
+    real = Path.read_text
+
+    def spy(self: Path, encoding: str | None = None, **kwargs: object) -> str:
+        asked.append(encoding)
+        return real(self, encoding=encoding, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "read_text", spy)
+    assert EnvFileLayers(tmp_path).load(["e.env"], REPL).values == {"K": "caf\u00e9"}
+    assert asked == ["utf-8"]
