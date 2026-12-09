@@ -27,3 +27,7 @@ class ReleaseTimeout(LambwrightError):
 
 class ConflictError(LambwrightError):
     """Raised when ``--expect-live`` does not match the live Version.  Exit code 4."""
+
+
+class SecretWriteError(LambwrightError):
+    """Raised when writing a Secret fails part-way.  Exit code 1."""
