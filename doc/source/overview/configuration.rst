@@ -55,7 +55,7 @@ Lambwright reads the state and never writes it.
 Replacements
 ^^^^^^^^^^^^
 
-Besides ``${env.X}`` (values from the file given with ``--env-file``) and ``${terraform.NAME}``, the file
+Besides ``${env.X}`` (values from the Env files named by ``env_files``) and ``${terraform.NAME}``, the file
 can use:
 
 - ``${lambwright.project}``, ``${lambwright.environment}`` and
@@ -65,8 +65,9 @@ can use:
 - the bare ``${environment}`` and ``${version}`` as aliases.
 
 An unknown ``${lambwright.x}`` is an error that lists the known names.
-``env_files:`` and ``secrets:`` (ADR 0005) are planned and are not available in 0.2.0:
-the configuration rejects them, and ``${env.X}`` comes only from ``--env-file``.
+``env_files:`` (on an Environment or a Function) names the Env files that supply
+``${env.X}``, and ``secrets:`` (at project level or in a Function) declares Secrets; see
+:doc:`/overview/secrets`. ``${env.X}`` comes only from the Env files.
 
 Per-Environment Overrides
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -84,8 +85,7 @@ A Function's settings that differ for one Environment go under
             memory: 512
 
 ``per_environment_overrides`` takes only Function settings such as ``memory``,
-``timeout`` and ``environment``. When ``env_files`` and ``secrets`` are added they will
-not be overridable there.
+``timeout`` and ``environment``. It does not accept ``env_files`` or ``secrets``.
 
 Images
 ^^^^^^

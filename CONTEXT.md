@@ -71,7 +71,7 @@ A source (schedule, queue, URL) that invokes a Function through **Live**. Declar
 A read-only preview of a Release: the command, memory, timeout, ephemeral storage and environment changes against the live configuration (environment values are shown as `***`), plus Preflight. It cannot compare the live Image yet, so it says so. It writes nothing.
 
 **Preflight**:
-The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. Checking that Secrets resolve is planned for when the `secrets` commands exist.
+The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. A Release also pins each Secret's `ssm:<path>` to its current version before any write, and a missing parameter refuses it.
 
 ## Relationships
 

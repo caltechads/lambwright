@@ -53,9 +53,10 @@ Project Commands
 ----------------
 
 These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status`` and
-``release`` take an Environment and share the options ``--config`` (default
-``lambwright.yml``) and ``--env-file`` (a ``KEY=value`` file for ``${env.X}``).
-``schema`` takes neither. ``plan``, ``status`` and ``release`` also take ``--function``
+``release`` take an Environment and share the option ``--config`` (default
+``lambwright.yml``). ``${env.X}`` values come from the ``env_files`` the configuration
+names (see :doc:`/overview/secrets`); there is no ``--env-file`` option. ``schema``
+takes neither. ``plan``, ``status`` and ``release`` also take ``--function``
 (repeatable) to limit the Functions. Exit codes: 0 ok, 1 failure, 2 bad
 configuration or a failed check (including a Preflight failure in ``release``),
 3 timeout, 4 conflict.
@@ -64,10 +65,10 @@ configuration or a failed check (including a Preflight failure in ``release``),
 
    ``promote``, ``demote`` and ``status`` resolve the whole configuration only to
    compute the Function names. When the file uses ``${terraform.*}`` they read the
-   Terraform state (with the credentials of ``terraform.profile``), and when it uses
-   ``${env.*}`` they need those values from ``--env-file``. For an incident rollback
-   this means an expired state-bucket session makes ``demote`` fail until the
-   session is renewed.
+   Terraform state (with the credentials of ``terraform.profile``), and they load the
+   Env files the configuration lists, which must exist where the command runs. For an
+   incident rollback this means an expired state-bucket session, or a machine without the
+   git-ignored Env file, makes ``demote`` fail (exit 2) until it is fixed.
 
 validate
 ^^^^^^^^
@@ -137,6 +138,24 @@ lists every failing check and exits 2, like ``plan``; any other Release failure 
 
 With several Functions, Preflight runs for each one inside the release loop, so a
 failure for one Function can come after an earlier Function has been released.
+
+secrets
+^^^^^^^
+
+.. code-block:: bash
+
+    lambwright secrets create test
+    lambwright secrets update test --function hello
+    lambwright secrets show test
+    lambwright secrets diff test
+    lambwright secrets delete test
+    lambwright secrets sync test --function hello --output .env.hello.recovered
+
+Writes and inspects the Secrets in ``lambwright.yml``. ``create``, ``update``, ``show``,
+``diff`` and ``delete`` take an Environment, ``--config`` and ``--function`` (repeatable).
+``sync`` takes ``--function`` and ``--output`` and writes a local ``NAME=value`` file
+(mode 0600) from the live Version's pinned parameters. Values are never printed. Exit 2 is
+a configuration error, exit 1 a failure. See :doc:`/overview/secrets`.
 
 Group1 Commands
 ---------------

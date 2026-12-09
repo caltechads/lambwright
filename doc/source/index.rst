@@ -17,6 +17,7 @@ lambwright
 
    overview/ownership
    overview/usage
+   overview/secrets
    overview/configuration
    overview/faq
 
