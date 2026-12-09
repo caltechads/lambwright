@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+from dataclasses import asdict
 from pathlib import Path
 
 import click
@@ -22,6 +24,7 @@ from lambwright.services.preflight import (
     Preflight,
     ShellExists,
 )
+from lambwright.services.status_service import StatusService
 from lambwright.services.validate_service import (
     RecordingLookups,
     validation_locations,
@@ -58,37 +61,55 @@ def _print(result: PlanResult) -> None:
         )
 
 
+def _build_specs(environment, config_file, env_file, only):
+    """
+    Resolve the Functions for an Environment, redacting sensitive Lookup values.
+
+    Args:
+        environment: The Environment name.
+        config_file: Path to the configuration file.
+        env_file: Optional env file path.
+        only: Function names to limit to; empty for all.
+
+    Returns:
+        The specs, the Environment, and a function masking sensitive text.
+
+    Raises:
+        ConfigurationError: If resolution fails; the message is redacted.
+
+    """
+    path = Path(config_file)
+    config = load_config(path)
+    recording = (
+        RecordingLookups(TerraformLookups(config.terraform, BotocraftStateGateway()))
+        if config.terraform
+        else None
+    )
+    redact = recording.redact if recording else str
+    try:
+        specs = resolve(
+            config,
+            environment,
+            _project_version(path.resolve().parent),
+            _parse_env_file(Path(env_file) if env_file else None),
+            recording,  # type: ignore[arg-type]
+            only=list(only) or None,
+        )
+    except ValidationError as exc:
+        msg = f"invalid function: {validation_locations(exc)}"
+        raise ConfigurationError(msg) from None
+    except ConfigurationError as exc:
+        raise ConfigurationError(redact(str(exc))) from None
+    return specs, config.environments[environment], redact
+
+
 @cli.command(help="Show what release would change; change nothing.")
 @_apply(_common)
 def plan(environment, config_file, env_file, only):
     """Print the changes release would make; exit 2 if Preflight finds an error."""
 
     def go() -> int:
-        path = Path(config_file)
-        config = load_config(path)
-        recording = (
-            RecordingLookups(
-                TerraformLookups(config.terraform, BotocraftStateGateway())
-            )
-            if config.terraform
-            else None
-        )
-        redact = recording.redact if recording else str
-        try:
-            specs = resolve(
-                config,
-                environment,
-                _project_version(path.resolve().parent),
-                _parse_env_file(Path(env_file) if env_file else None),
-                recording,  # type: ignore[arg-type]
-                only=list(only) or None,
-            )
-        except ValidationError as exc:
-            msg = f"invalid function: {validation_locations(exc)}"
-            raise ConfigurationError(msg) from None
-        except ConfigurationError as exc:
-            raise ConfigurationError(redact(str(exc))) from None
-        env = config.environments[environment]
+        specs, env, redact = _build_specs(environment, config_file, env_file, only)
         gateway = BotocraftGateway(env.profile, env.region)
         preflight = Preflight(
             [
@@ -104,3 +125,25 @@ def plan(environment, config_file, env_file, only):
     code = _run(go)
     if code:
         raise SystemExit(code)
+
+
+@cli.command(help="Show where live points for each Function; change nothing.")
+@_apply(_common)
+@click.pass_context
+def status(ctx, environment, config_file, env_file, only):
+    """Print each Function's live Version, routing, image and Versions."""
+
+    def go() -> None:
+        specs, env, _ = _build_specs(environment, config_file, env_file, only)
+        rows = StatusService(BotocraftGateway(env.profile, env.region)).status(specs)
+        if ctx.obj.get("output") == "json":
+            click.echo(json.dumps([asdict(r) for r in rows]))
+            return
+        for row in rows:
+            routing = ", ".join(f"{v}={w}" for v, w in row.routing.items()) or "-"
+            click.echo(
+                f"{row.function}: live={row.live_version} routing={routing} "
+                f"image={row.image_uri or '-'} versions={','.join(row.versions) or '-'}"
+            )
+
+    _run(go)

@@ -137,3 +137,38 @@ def test_plan_never_prints_environment_values(runner, tmp_path, monkeypatch):
     assert "environment.K: changed" in result.output
     assert "environment.L: added" in result.output
     assert "environment.OLD: removed" in result.output
+
+
+def test_status_prints_json_and_table(runner, tmp_path, monkeypatch):
+    import json
+
+    from lambwright.services.gateway import AliasState
+
+    patch(monkeypatch)
+    Gw.get_alias = lambda self, n, a: AliasState("3", {"4": 0.1})
+    Gw.list_versions = lambda self, n: ["2", "3", "10"]
+    cfg = write(tmp_path)
+    try:
+        table = runner.invoke(cli, ["status", "test", "--config", cfg])
+        as_json = runner.invoke(
+            cli, ["--output", "json", "status", "test", "--config", cfg]
+        )
+    finally:
+        del Gw.get_alias, Gw.list_versions
+    assert table.exit_code == 0, table.output
+    assert "live=3" in table.output
+    assert json.loads(as_json.output)[0]["versions"] == ["2", "3", "10"]
+
+
+def test_status_missing_alias_exits_nonzero(runner, tmp_path, monkeypatch):
+    patch(monkeypatch)
+
+    def missing(self, n, a):
+        raise LookupError("alias live does not exist on app-test-a")
+
+    Gw.get_alias = missing
+    try:
+        result = runner.invoke(cli, ["status", "test", "--config", write(tmp_path)])
+    finally:
+        del Gw.get_alias
+    assert result.exit_code != 0
