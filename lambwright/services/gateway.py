@@ -20,6 +20,27 @@ class AliasState:
     routing: dict[str, float] = field(default_factory=dict)
 
 
+@dataclass(frozen=True)
+class LiveConfiguration:
+    """What ``$LATEST`` of a Function is configured with now."""
+
+    #: The Version read; ``$LATEST``.
+    version: str
+    #: The Image URI, or ``None`` when botocraft cannot read it (it only exposes
+    #: ``GetFunctionConfiguration``, which has no Image URI).
+    image_uri: str | None
+    #: The container command override.
+    command: list[str]
+    #: Memory in MB.
+    memory: int
+    #: Timeout in seconds.
+    timeout: int
+    #: Ephemeral storage in MB.
+    ephemeral_storage: int
+    #: Environment variables.
+    environment: dict[str, str]
+
+
 class LambdaGateway(Protocol):
     """What the services need from Lambda."""
 
@@ -61,6 +82,9 @@ class LambdaGateway(Protocol):
 
     def update_status(self, function_name: str) -> str:
         """Return ``LastUpdateStatus`` of ``$LATEST``; empty if Lambda reports none."""
+
+    def get_live_configuration(self, function_name: str) -> LiveConfiguration:
+        """Read ``$LATEST``'s configuration; ``LookupError`` if no such Function."""
 
 
 class BotocraftGateway:
@@ -247,6 +271,36 @@ class BotocraftGateway:
     def update_status(self, function_name: str) -> str:
         """Return ``LastUpdateStatus`` of ``$LATEST``; empty if Lambda reports none."""
         return str(self._fn(function_name).LastUpdateStatus or "")
+
+    def get_live_configuration(self, function_name: str) -> LiveConfiguration:
+        """
+        Read ``$LATEST``'s configuration.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Returns:
+            The fields Release sets.  ``image_uri`` is always ``None``: botocraft
+            reads only ``GetFunctionConfiguration``, which does not return it.
+
+        Raises:
+            LookupError: If the Function does not exist.
+
+        """
+        fn = self._fn(function_name)
+        image = fn.ImageConfigResponse
+        command = image.ImageConfig.Command if image and image.ImageConfig else None
+        storage = fn.EphemeralStorage
+        variables = fn.Environment.Variables if fn.Environment else None
+        return LiveConfiguration(
+            version=str(fn.Version),
+            image_uri=None,
+            command=list(command or []),
+            memory=int(fn.MemorySize or 0),
+            timeout=int(fn.Timeout or 0),
+            ephemeral_storage=int(storage.Size) if storage and storage.Size else 512,
+            environment=dict(variables or {}),
+        )
 
 
 _ECR_IMAGE = re.compile(

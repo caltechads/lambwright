@@ -1,0 +1,108 @@
+"""``lambwright plan`` through the CLI."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import yaml
+
+from lambwright.cli import plan as plan_cli
+from lambwright.cli.cli import cli
+from lambwright.services.gateway import LiveConfiguration
+from tests.fakes import FakeStateGateway
+
+
+BASE = LiveConfiguration(
+    version="$LATEST",
+    image_uri="reg/app:1.0.0",
+    command=["app.functions.a.handler"],
+    memory=128,
+    timeout=3,
+    ephemeral_storage=512,
+    environment={},
+)
+
+
+class Gw:
+    exists = True
+    live = BASE
+
+    def __init__(self, profile, region):
+        pass
+
+    def function_exists(self, name):
+        return self.exists
+
+    def update_status(self, name):
+        return ""
+
+    def get_live_configuration(self, name):
+        if not self.exists:
+            raise LookupError(name)
+        return self.live
+
+    def __getattr__(self, name):
+        raise AssertionError(f"write call {name}")
+
+
+class Ecr:
+    def __init__(self, profile, region):
+        pass
+
+    def tag_exists(self, image):
+        return True
+
+
+def write(tmp_path, env=None, terraform=False):
+    raw = {
+        "project": "app",
+        "package": "app",
+        "image": "reg/app:${version}",
+        "environments": {"test": {"profile": "p"}},
+        "functions": {"a": {"memory": 256, "environment": env or {}}},
+    }
+    if terraform:
+        raw["terraform"] = {
+            "statefile": "s3://bkt/tf.tfstate",
+            "lookups": {"tok": "token"},
+        }
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    return str(tmp_path / "lambwright.yml")
+
+
+def patch(monkeypatch, exists=True, state=None):
+    Gw.exists = exists
+    Gw.live = BASE
+    monkeypatch.setattr(plan_cli, "BotocraftGateway", Gw)
+    monkeypatch.setattr(plan_cli, "BotocraftEcrGateway", Ecr)
+    if state is not None:
+        monkeypatch.setattr(plan_cli, "BotocraftStateGateway", lambda: state)
+
+
+def test_plan_prints_changes_and_exits_0(runner, tmp_path, monkeypatch):
+    patch(monkeypatch)
+    result = runner.invoke(cli, ["plan", "test", "--config", write(tmp_path)])
+    assert result.exit_code == 0, result.output
+    assert "memory" in result.output
+    assert "128" in result.output
+    assert "256" in result.output
+
+
+def test_plan_missing_shell_exits_2_without_crash(runner, tmp_path, monkeypatch):
+    patch(monkeypatch, exists=False)
+    result = runner.invoke(cli, ["plan", "test", "--config", write(tmp_path)])
+    assert result.exit_code == 2
+    assert "app-test-a" in result.output
+
+
+def test_plan_does_not_print_sensitive_value(runner, tmp_path, monkeypatch):
+    state = FakeStateGateway({"token": {"value": "s3cr3t-value", "sensitive": True}})
+    patch(monkeypatch, state=state)
+    Gw.live = replace(BASE, environment={"X": "s3cr3t-value"})
+    cfg = write(tmp_path, {"X": "${terraform.tok}", "Y": "${terraform.tok}"}, True)
+    result = runner.invoke(cli, ["plan", "test", "--config", cfg])
+    assert result.exit_code == 0, result.output
+    assert state.calls
+    assert "s3cr3t-value" not in result.output
+    assert "***" in result.output

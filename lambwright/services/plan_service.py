@@ -1,0 +1,153 @@
+"""Say what ``release`` would change, without changing anything."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING
+
+from lambwright.services.validate_service import Problem
+
+if TYPE_CHECKING:
+    from collections.abc import Callable, Sequence
+
+    from lambwright.models.config import FunctionSpec
+    from lambwright.services.gateway import LambdaGateway, LiveConfiguration
+    from lambwright.services.preflight import Preflight
+
+#: Shown for an environment variable that is absent on one side.
+UNSET = "<unset>"
+
+
+@dataclass(frozen=True)
+class PlanChange:
+    """
+    One field Release would change.
+
+    Args:
+        function: The Lambda function name.
+        field: The field; ``environment.NAME`` for one variable.
+        old: The live value, as text, with sensitive Lookup values masked.
+        new: The value Release would send, masked the same way.
+
+    """
+
+    #: The Lambda function name.
+    function: str
+    #: The field; ``environment.NAME`` for one variable.
+    field: str
+    #: The live value, as text, with sensitive Lookup values masked.
+    old: str
+    #: The value Release would send, masked the same way.
+    new: str
+
+
+@dataclass(frozen=True)
+class PlanResult:
+    """
+    The outcome of a plan.
+
+    Args:
+        changes: What Release would change.
+        problems: Preflight findings, with sensitive Lookup values masked.
+
+    """
+
+    #: What Release would change.
+    changes: list[PlanChange] = field(default_factory=list)
+    #: Preflight findings, with sensitive Lookup values masked.
+    problems: list[Problem] = field(default_factory=list)
+
+    @property
+    def failed(self) -> bool:
+        """Whether Preflight found an error."""
+        return any(p.level == "error" for p in self.problems)
+
+
+class PlanService:
+    """
+    Compares what Release would send with each Function's live configuration.
+
+    Only reads from Lambda; never writes.
+
+    Args:
+        gateway: The Lambda calls.
+        preflight: The checks Release runs first.
+        redact: Masks sensitive Lookup values in text; applied to every value
+            and message in the result.
+
+    """
+
+    def __init__(
+        self,
+        gateway: LambdaGateway,
+        preflight: Preflight,
+        redact: Callable[[str], str] | None = None,
+    ) -> None:
+        """Hold the collaborators."""
+        self._gateway = gateway
+        self._preflight = preflight
+        self._redact = redact or (lambda text: text)
+
+    def plan(self, specs: Sequence[FunctionSpec]) -> PlanResult:
+        """
+        Compute the changes and Preflight problems for each Function.
+
+        Args:
+            specs: The Functions for the Environment.
+
+        Returns:
+            Changed fields only, plus every Preflight problem.  A Function whose
+            Shell is missing contributes problems but no changes.
+
+        """
+        result = PlanResult()
+        for spec in specs:
+            result.problems.extend(
+                Problem(p.level, self._redact(p.message))
+                for p in self._preflight.run(spec)
+            )
+            try:
+                live = self._gateway.get_live_configuration(spec.function_name)
+            except LookupError:
+                continue
+            result.changes.extend(self._diff(spec, live))
+        return result
+
+    def _diff(self, spec: FunctionSpec, live: LiveConfiguration) -> list[PlanChange]:
+        """
+        Compare one Function with its live configuration.
+
+        Args:
+            spec: What Release would send.
+            live: What is configured now.
+
+        Returns:
+            One change per field that differs.
+
+        """
+        pairs: list[tuple[str, object, object]] = [
+            ("memory", live.memory, spec.memory),
+            ("timeout", live.timeout, spec.timeout),
+            ("ephemeral_storage", live.ephemeral_storage, spec.ephemeral_storage),
+            ("command", live.command, spec.command),
+        ]
+        if live.image_uri is not None:
+            pairs.append(("image", live.image_uri, spec.image))
+        pairs.extend(
+            (
+                f"environment.{key}",
+                live.environment.get(key, UNSET),
+                spec.environment.get(key, UNSET),
+            )
+            for key in sorted(live.environment.keys() | spec.environment.keys())
+        )
+        return [
+            PlanChange(
+                spec.function_name,
+                name,
+                self._redact(str(old)),
+                self._redact(str(new)),
+            )
+            for name, old, new in pairs
+            if old != new
+        ]
