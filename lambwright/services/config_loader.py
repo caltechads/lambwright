@@ -9,6 +9,7 @@ import yaml
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, FunctionSpec
+from lambwright.services.function_names import require_function_name
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
@@ -241,8 +242,9 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
         One spec per Function, in file order.
 
     Raises:
-        ConfigurationError: If the Environment or a Function is unknown, a
-            placeholder has no value, the Image has no tag, or a ``secrets:``
+        ConfigurationError: If the Environment or a Function is unknown, the
+            composed function name is not one AWS Lambda accepts (checked first,
+            before any Env file or statefile is read), a placeholder has no value, the Image has no tag, or a ``secrets:``
             section is unusable, or an Env file that is needed cannot be read.
 
     """
@@ -253,6 +255,9 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     if unknown:
         msg = f"unknown function(s): {sorted(unknown)}"
         raise ConfigurationError(msg)
+    for name in config.functions:
+        if not only or name in only:
+            require_function_name(config.project, name, environment)
     replacements = ReplacementValues(config.project, environment, version)
     state = _LazyState(config, lookups, replacements.values())
     image_env = _env_placeholders(env, None) if "${env." in config.image else {}

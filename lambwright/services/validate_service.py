@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.services.config_loader import resolve
+from lambwright.services.function_names import check_function_name
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -227,9 +228,19 @@ class ValidateService:
             problems: Where problems are appended.
 
         Returns:
-            The specs, or ``None`` if resolution failed.
+            The specs, or ``None`` if resolution failed or a function name is
+            not one AWS Lambda accepts (every Function's is reported).
 
         """
+        if environment in config.environments:
+            names = [
+                text
+                for fn in config.functions
+                for text in check_function_name(config.project, fn, environment)
+            ]
+            if names:
+                problems.extend(Problem("error", text) for text in names)
+                return None
         skipped = _SkippedLookups()
         recording = self._recording
         use_real = terraform and recording is not None
