@@ -3,12 +3,19 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING
 
+import click
+
+from lambwright.exc import ConfigurationError, ReleaseError
+from lambwright.services.env_files import mask_values
 from lambwright.services.gateway import (
+    BotocraftGateway,
     BotocraftParameterGateway,
     BotocraftStateGateway,
 )
+from lambwright.services.release_service import LIVE
 from lambwright.services.secret_catalog import SecretCatalog
 from lambwright.services.secret_service import SecretService
 
@@ -306,3 +313,77 @@ def delete(environment, config_file, only):
 
     """
     _command(_delete, ["Path", "Functions", "Result"])(environment, config_file, only)
+
+
+def _refuse_env_file(resolved: _Resolved, function: str, output: Path) -> None:
+    """
+    Refuse an output path that is one of the Function's Env files.
+
+    Only paths are compared; no Env file is read.
+
+    Args:
+        resolved: The resolved file.
+        function: The Function's key in ``functions:``.
+        output: Where sync would write.
+
+    Raises:
+        ConfigurationError: If ``output`` is a listed Env file; names the path.
+
+    """
+    target = output.resolve()
+    listed = resolved.env.paths(None) + resolved.env.paths(function)
+    if any(path.resolve() == target for path in listed):
+        msg = f"output {output} is a listed Env file; choose another path"
+        raise ConfigurationError(msg)
+
+
+@secrets.command(
+    help="Write the live Version's pinned Secrets to a local 0600 file (NAME=value)."
+)
+@click.argument("environment")
+@click.option("--config", "config_file", default="lambwright.yml", show_default=True)
+@click.option("--function", "function", required=True, help="The Function to read.")
+@click.option(
+    "--output",
+    required=True,
+    type=click.Path(path_type=Path),
+    help="The file to write; an existing one is kept as <output>.bak.",
+)
+def sync(environment, config_file, function, output):
+    """
+    Write a Function's live pinned Secrets to a local file.
+
+    The values are Secrets: only the names written and the path are printed.
+
+    Args:
+        environment: The Environment name.
+        config_file: Path to the configuration file.
+        function: The Function's key in ``functions:``.
+        output: The file to write.
+
+    """
+    redactor = _Redactor()
+
+    def go() -> None:
+        resolved = _build_specs(
+            environment, config_file, [function], BotocraftStateGateway(), redactor
+        )
+        env = resolved.environment
+        service = SecretService(
+            BotocraftParameterGateway(env.profile, env.region),
+            lambda line: print_step(redactor.mask(line)),
+        )
+        base = redactor.mask
+        redactor.mask = lambda text: mask_values(base(text), service.read_values)
+        _refuse_env_file(resolved, function, output)
+        [spec] = resolved.specs
+        try:
+            live = BotocraftGateway(env.profile, env.region).get_environment(
+                spec.function_name, LIVE
+            )
+        except LookupError as exc:
+            raise ReleaseError(str(exc)) from exc
+        names = service.sync(live, output)
+        print_step(f"wrote {', '.join(names) or 'no variables'} to {output}")
+
+    _run(go, redactor)

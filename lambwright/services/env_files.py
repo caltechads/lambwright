@@ -274,6 +274,27 @@ class FunctionEnvValues:
             )
         return self._loaded[name]
 
+    def paths(self, name: str | None) -> list[Path]:
+        """
+        Resolve the files of one Function without reading them.
+
+        Args:
+            name: The Function's key in ``functions:``; ``None`` for the
+                Environment's files alone.
+
+        Returns:
+            The absolute paths, in layer order.
+
+        Raises:
+            ConfigurationError: If a path cannot be filled.
+
+        """
+        raw = list(self._config.environments[self._environment].env_files)
+        if name is not None:
+            raw += self._config.functions[name].env_files
+        replacements = self._replacements.values(name)
+        return [self._files._resolve(item, replacements) for item in raw]  # noqa: SLF001
+
     def for_secrets(
         self, secrets: Mapping[str, Sequence[SecretSpec]]
     ) -> dict[str, EnvValues]:

@@ -30,6 +30,11 @@ class FakeGateway:
         self.calls: list[tuple] = []
         self.versions = ["1", "2"]
         self.alias = AliasState("2")
+        #: What ``get_environment`` returns: the live Version's variables.
+        self.live_environment: dict[str, str] = {}
+
+    def get_environment(self, n, a):
+        return dict(self.live_environment)
 
     def update_code(self, n, image):
         self.calls.append(("code", image))

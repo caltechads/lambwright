@@ -88,6 +88,19 @@ class LambdaGateway(Protocol):
     def get_live_configuration(self, function_name: str) -> LiveConfiguration:
         """Read ``$LATEST``'s configuration; ``LookupError`` if no such Function."""
 
+    def get_environment(self, function_name: str, alias: str) -> dict[str, str]:
+        """
+        Read the variables of the Version an Alias points to.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+
+        Returns:
+            The variables; ``LookupError`` if the Function or Alias is missing.
+
+        """
+
 
 class BotocraftGateway:
     """
@@ -304,6 +317,29 @@ class BotocraftGateway:
             environment=dict(variables or {}),
         )
 
+    def get_environment(self, function_name: str, alias: str) -> dict[str, str]:
+        """
+        Read the environment variables of the Version an Alias points to.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+
+        Returns:
+            The variables; empty if the Version has none.
+
+        Raises:
+            LookupError: If the Function or the Alias does not exist.
+
+        """
+        version = str(self._alias(function_name, alias).FunctionVersion)
+        fn = self._fns.get(function_name, Qualifier=version)
+        if fn is None:
+            msg = f"version {version} of {function_name} does not exist"
+            raise LookupError(msg)
+        variables = fn.Environment.Variables if fn.Environment else None
+        return dict(variables or {})
+
 
 _ECR_IMAGE = re.compile(
     r"(?P<account>\d{12})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?"
@@ -464,6 +500,19 @@ class ParameterGateway(Protocol):
 
         """
 
+    def get_version(self, name: str, version: int) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter at an exact version.
+
+        Args:
+            name: The Parameter name.
+            version: The version number.
+
+        Returns:
+            The value and version, or ``None`` if that version does not exist.
+
+        """
+
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """
         Create or overwrite a SecureString under a KMS key.
@@ -537,6 +586,20 @@ class LazyParameterGateway:
 
         """
         return self._gateway().get(name)
+
+    def get_version(self, name: str, version: int) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter at an exact version.
+
+        Args:
+            name: The Parameter name.
+            version: The version number.
+
+        Returns:
+            The value and version, or ``None`` if that version does not exist.
+
+        """
+        return self._gateway().get_version(name, version)
 
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """
@@ -631,6 +694,38 @@ class BotocraftParameterGateway:
         msg = f"cannot {action} parameter {name}: {code or type(err).__name__}"
         raise ConfigurationError(msg) from None
 
+    def _read(self, selector: str, name: str) -> StoredParameter | None:
+        """
+        Read one Parameter by name, or by ``name:version``.
+
+        Args:
+            selector: What SSM is asked for: ``name`` or ``name:version``.
+            name: The Parameter name, for error text.
+
+        Returns:
+            The value and version, or ``None`` if there is no such Parameter.
+
+        Raises:
+            ConfigurationError: If SSM refuses the read.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+
+        try:
+            found = self._params.get_many([selector], WithDecryption=True)
+        except ClientError as err:
+            if err.response.get("Error", {}).get("Code") == "ParameterNotFound":
+                return None
+            self._fail("read", name, err)
+        except BotoCoreError as err:
+            self._fail("read", name, err)
+        params = list(found or [])  # type: ignore[arg-type]
+        if not params:
+            return None
+        return StoredParameter(
+            value=str(params[0].Value), version=int(params[0].Version)
+        )
+
     def get(self, name: str) -> StoredParameter | None:
         """
         Read a decrypted Parameter.
@@ -645,22 +740,24 @@ class BotocraftParameterGateway:
             ConfigurationError: If SSM refuses the read.
 
         """
-        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+        return self._read(name, name)
 
-        try:
-            found = self._params.get_many([name], WithDecryption=True)
-        except ClientError as err:
-            if err.response.get("Error", {}).get("Code") == "ParameterNotFound":
-                return None
-            self._fail("read", name, err)
-        except BotoCoreError as err:
-            self._fail("read", name, err)
-        params = list(found or [])  # type: ignore[arg-type]
-        if not params:
-            return None
-        return StoredParameter(
-            value=str(params[0].Value), version=int(params[0].Version)
-        )
+    def get_version(self, name: str, version: int) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter at an exact version.
+
+        Args:
+            name: The Parameter name.
+            version: The version number.
+
+        Returns:
+            The value and version, or ``None`` if that version does not exist.
+
+        Raises:
+            ConfigurationError: If SSM refuses the read.
+
+        """
+        return self._read(f"{name}:{version}", name)
 
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """

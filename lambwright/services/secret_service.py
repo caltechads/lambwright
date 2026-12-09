@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
@@ -10,10 +12,14 @@ from lambwright.exc import ConfigurationError, LambwrightError, SecretWriteError
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
 
     from lambwright.models.config import SecretSpec
     from lambwright.services.env_files import EnvValues
     from lambwright.services.gateway import ParameterGateway
+
+#: A pinned ``ssm:<path>:<version>`` environment value.
+_PINNED = re.compile(r"^ssm:(?P<path>/[^:]+):(?P<version>\d+)$")
 
 
 @dataclass(frozen=True)
@@ -76,6 +82,19 @@ class SecretService:
         self._gw = gateway
         #: Called with one line per step; never with a value.
         self._progress = progress
+        #: Every value :meth:`sync` has read, so the caller can mask them.
+        self._values: list[str] = []
+
+    @property
+    def read_values(self) -> tuple[str, ...]:
+        """
+        The values :meth:`sync` has read so far.
+
+        Returns:
+            Secret values; never print them, only pass them to a mask.
+
+        """
+        return tuple(self._values)
 
     @staticmethod
     def _unique(secrets: Sequence[SecretSpec]) -> list[SecretSpec]:
@@ -307,3 +326,72 @@ class SecretService:
             deleted.append(item.path)
             self._progress(f"{item.path}: deleted")
         return deleted
+
+    def _read_pinned(self, environment_values: Mapping[str, str]) -> dict[str, str]:
+        """
+        Read the exact Parameter version behind each pinned ``ssm:`` value.
+
+        Args:
+            environment_values: A Function's live environment.
+
+        Returns:
+            Variable name to value, for the pinned ``ssm:`` ones only.
+
+        Raises:
+            ConfigurationError: If a version does not exist, or a value holds a
+                line break; names the Parameter and version or the key only.
+
+        """
+        found: dict[str, str] = {}
+        for key, raw in environment_values.items():
+            match = _PINNED.match(raw)
+            if match is None:
+                continue
+            path, version = match["path"], int(match["version"])
+            stored = self._gw.get_version(path, version)
+            if stored is None:
+                msg = f"parameter {path} version {version} does not exist"
+                raise ConfigurationError(msg)
+            self._values.append(stored.value)
+            if any(ch in stored.value for ch in "\r\n\0"):
+                msg = f"{key}: value holds a line break or NUL; cannot write it"
+                raise ConfigurationError(msg)
+            found[key] = stored.value
+        return found
+
+    def sync(self, environment_values: Mapping[str, str], output: Path) -> list[str]:
+        """
+        Write the pinned Secrets of a live environment to a local file.
+
+        Only ``ssm:<path>:<n>`` values are written, as ``NAME=value`` lines
+        (``NAME`` is the environment variable); other variables are skipped.
+        A value with a line break is refused, since it would corrupt the file.
+        Everything is read before the file system is touched.  An existing
+        ``output`` is renamed to ``<output>.bak`` (replacing an older one),
+        and the new file is created with mode 0600 from the start.
+
+        Args:
+            environment_values: A Function's live environment variables.
+            output: The file to write.
+
+        Returns:
+            The names written, sorted.
+
+        Raises:
+            ConfigurationError: If ``output`` is a directory, a version does not
+                exist, or a value holds a line break.
+
+        """
+        if output.is_dir():
+            msg = f"output {output} is a directory"
+            raise ConfigurationError(msg)
+        found = self._read_pinned(environment_values)
+        names = sorted(found)
+        if output.exists() or output.is_symlink():
+            backup = output.with_name(output.name + ".bak")
+            output.replace(backup)
+            backup.chmod(0o600)
+        fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.writelines(f"{name}={found[name]}\n" for name in names)
+        return names
