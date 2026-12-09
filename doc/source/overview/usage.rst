@@ -49,6 +49,83 @@ Common options available for all commands:
     lambwright --output table command
     lambwright --output text command
 
+Project Commands
+----------------
+
+These commands read ``lambwright.yml`` for one Environment. They share the options
+``--config`` (default ``lambwright.yml``) and ``--env-file`` (a ``KEY=value`` file
+for ``${env.X}``). ``plan``, ``status`` and ``release`` also take ``--function``
+(repeatable) to limit the Functions. Exit codes: 0 ok, 1 failure, 2 bad
+configuration or a failed check, 3 timeout, 4 conflict.
+
+validate
+^^^^^^^^
+
+.. code-block:: bash
+
+    lambwright validate test
+    lambwright validate test --terraform --shells
+
+Resolves every placeholder for the Environment and prints each problem as
+``error`` or ``warning``, or ``ok``. It exits 2 if there is any error.
+
+- Without ``--terraform`` the statefile is not read, and each ``${terraform.X}``
+  is reported as a warning ("not checked").
+- ``--terraform`` reads the statefile and checks the declared Lookups.
+- ``--shells`` checks that each Function's Shell and ``live`` Alias exist in AWS, and
+  warns about Functions in AWS that the file does not list.
+
+schema
+^^^^^^
+
+.. code-block:: bash
+
+    lambwright schema > lambwright.schema.json
+
+Prints the JSON Schema for ``lambwright.yml``.
+
+plan
+^^^^
+
+.. code-block:: bash
+
+    lambwright plan test
+
+Shows what ``release`` would change and writes nothing. It runs Preflight (the Shell
+exists, the image tag exists in ECR, no update is in progress) and exits 2 if
+Preflight finds an error.
+
+Changes are listed per Function for memory, timeout, ephemeral storage and command.
+An environment variable is listed by key as ``added``, ``removed`` or ``changed``,
+and its values are shown as ``***``. Sensitive Terraform values are masked in all
+output.
+
+The live image cannot be compared, because botocraft cannot read it. ``plan``
+prints ``image: not compared`` with the image a Release would send.
+
+status
+^^^^^^
+
+.. code-block:: bash
+
+    lambwright status test
+    lambwright --output json status test
+
+For each Function, prints the live Version, the Alias routing, the image (``-`` when
+it cannot be read) and the published Versions. With ``--output json`` it prints a
+JSON list.
+
+release
+^^^^^^^
+
+Before it writes anything, ``release`` runs Preflight for each Function: the Shell
+exists, the image tag exists in ECR, and no update is in progress. The ECR check needs
+the IAM permission ``ecr:BatchGetImage``, and looks in the session's own registry, so
+an image in another account's registry may be reported missing.
+
+With several Functions, Preflight runs for each one inside the release loop, so a
+failure for one Function can come after an earlier Function has been released.
+
 Group1 Commands
 ---------------
 

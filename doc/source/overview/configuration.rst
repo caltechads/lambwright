@@ -9,6 +9,89 @@ configuration files, environment variables, and command-line options.
 configuration should work for most use cases, but you can customise behavior
 through various configuration methods.
 
+The Project File: lambwright.yml
+--------------------------------
+
+The settings described below under "Configuration Methods" configure the
+command line tool. The project itself, meaning its Functions, Environments and
+Secrets, is described by ``lambwright.yml``. The ``--config`` option of each
+command names it (default ``lambwright.yml``). ``lambwright schema`` prints its
+JSON Schema. See :doc:`/overview/ownership` for what Terraform owns and what
+lambwright owns.
+
+Terraform Values
+^^^^^^^^^^^^^^^^
+
+The ``terraform:`` block names one Terraform statefile and declares which of its
+outputs the file may use:
+
+.. code-block:: yaml
+
+    terraform:
+      statefile: 's3://my-state-bucket/env:/${lambwright.environment}/myapp/app'
+      profile: sso-ads-prod       # optional: credentials for the state bucket
+      region: us-west-2           # optional
+      lookups:                    # name used in ${terraform.NAME}: output name in the state
+        ecr_repo_url: ecr_repository_url
+        kms_key_arn: kms_key_arn
+
+    image: ${terraform.ecr_repo_url}:${lambwright.version}
+
+- ``statefile`` is an ``s3://bucket/key`` URL. Lambwright does not derive the
+  path; write it out. Replacements such as ``${lambwright.environment}`` work in it.
+- ``profile`` and ``region`` apply only to reading the state. With neither, the
+  default credential chain is used.
+- Use a value as ``${terraform.NAME}``. Only names declared under ``lookups:``
+  resolve; an undeclared name is an error that lists the declared ones.
+  ``${lookup.X}`` is not a namespace.
+- The state is read once, and only when a ``${terraform.NAME}`` is used. A
+  configuration with no such placeholder needs no S3 access.
+- A sensitive output is printed as ``***`` in every message.
+- A list or map output used inside text is an error. Strings, numbers and
+  booleans are used as text.
+
+Lambwright reads the state and never writes it.
+
+Replacements
+^^^^^^^^^^^^
+
+Besides ``${env.X}`` (values from the Env files) and ``${terraform.NAME}``, the file
+can use:
+
+- ``${lambwright.project}``, ``${lambwright.environment}`` and
+  ``${lambwright.version}`` (the version in ``pyproject.toml``);
+- ``${lambwright.function}``, only inside a Function's section; it is an error
+  elsewhere;
+- the bare ``${environment}`` and ``${version}`` as aliases.
+
+An unknown ``${lambwright.x}`` is an error that lists the known names.
+``${env.*}`` and ``${terraform.*}`` are not replaced inside ``env_files`` paths.
+
+Per-Environment Overrides
+^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A Function's settings that differ for one Environment go under
+``per_environment_overrides:`` (this was ``environments:`` in earlier drafts):
+
+.. code-block:: yaml
+
+    functions:
+      hello:
+        memory: 256
+        per_environment_overrides:
+          prod:
+            memory: 512
+
+``per_environment_overrides`` cannot override ``env_files`` or ``secrets``.
+
+Images
+^^^^^^
+
+``image`` must be
+``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``.
+Releases use tags, not digests (ADR 0007), so a digest, an untagged reference
+or an image that is not in ECR is rejected.
+
 Configuration Methods
 ---------------------
 

@@ -1,14 +1,16 @@
 ADR 0007: Releases use image tags, not digests
 ==============================================
 
-Status: accepted in the design session, not yet implemented. It changes the draft in
+Status: accepted in the design session and implemented. It changes the draft in
 ``docs/spec/v1.md``, which had the Release resolve the tag to an ECR digest.
 
 Decision
 --------
 
 A Release sends the Image reference as ``<repository>:<tag>``, where the tag is the project
-version from ``pyproject.toml``. Preflight checks that the tag exists in ECR. Lambwright
+version from ``pyproject.toml``. The reference must be
+``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``; a digest, an
+untagged reference or a non-ECR host is rejected. Preflight checks that the tag exists in ECR. Lambwright
 does not resolve a digest, and does not send ``<repository>@sha256:...``.
 
 Considered
@@ -27,6 +29,9 @@ Consequences
 - An Image stays the same only while its ECR tag does. That depends on tag immutability on
   the repository, a Terraform setting. Lambwright does not check it. A warning when a
   repository is mutable is an open question, not a decision.
+- The tag check calls ECR ``BatchGetImage`` (IAM ``ecr:BatchGetImage``, not
+  ``ecr:DescribeImages``) against the session's own registry. An Image in another account's
+  registry may be reported missing; this is a known limitation (see the spec's Open items).
 - Lambda still pins the image it resolved when it updates the Function. The resolved
   digest is reported on the Function's code (``ResolvedImageUri``) if it is ever needed;
   this has not been checked against AWS here.

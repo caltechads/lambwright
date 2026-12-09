@@ -1,7 +1,7 @@
 ADR 0006: Terraform values are declared, and lambwright provides its own replacements
 ======================================================================================
 
-Status: accepted in the design session, not yet implemented. It replaces the draft
+Status: accepted in the design session and implemented. It replaces the draft
 ``statefiles:`` list in ``docs/spec/v1.md`` and is referred to by
 :doc:`0005-secret-scope-kms-key-and-layered-env-files`.
 
