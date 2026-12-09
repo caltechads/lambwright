@@ -102,10 +102,12 @@ does not check the ECR format.
    **Use immutable tags in the ECR repository.** A Release names an Image by its tag, so
    the Image only stays the one you reviewed while the tag cannot be moved. Set
    ``image_tag_mutability = "IMMUTABLE"`` on the repository (Terraform
-   ``aws_ecr_repository``). Lambwright does not check this and does not warn about a
-   mutable repository, so with a third party's repository you are trusting that nobody
-   re-pushes a released tag. Immutable tags are also the better security practice: AWS
-   Security Hub reports an ECR repository with mutable tags as a finding.
+   ``aws_ecr_repository``). If the tag can be moved, someone can push a different Image
+   under a tag you already released, and the next Release of that tag runs code nobody
+   reviewed. Lambwright does not check this and does not warn about a mutable
+   repository, so if the repository is your own, setting this is up to you. Immutable tags
+   are also the better security practice: AWS Security Hub reports an ECR repository with
+   mutable tags as a finding.
 
 Configuration Methods
 ---------------------

@@ -28,12 +28,14 @@ Consequences
   people look for.
 - An Image stays the same only while its ECR tag does. That depends on tag immutability on
   the repository (the Terraform setting ``image_tag_mutability = "IMMUTABLE"``). The owner
-  enforces immutable tags in their team's repositories, but a third party's repository may
-  be mutable, and there a Release can resolve a tag to a different Image than the one
-  ``plan`` reviewed. Decision: Lambwright does not check or warn about mutability.
-  Instead the documentation recommends that every repository used with Lambwright has
-  immutable tags, which is also the better security practice: AWS Security Hub reports an
-  ECR repository with mutable tags as a finding.
+  enforces immutable tags in their team's repositories, but other people who use
+  Lambwright with their own ECR repositories may not, and not everybody understands why
+  immutable tags matter. In a mutable repository a Release can resolve a tag to a
+  different Image than the one ``plan`` reviewed. Decision: Lambwright does not check or
+  warn about mutability. Instead the documentation explains the risk and recommends that
+  every repository used with Lambwright has immutable tags, which is also the better
+  security practice: AWS Security Hub reports an ECR repository with mutable tags as a
+  finding.
 - The tag check calls ECR ``BatchGetImage`` (IAM ``ecr:BatchGetImage``, not
   ``ecr:DescribeImages``) against the session's own registry. An Image in another account's
   registry may be reported missing; this is a known limitation (see the spec's Open items).
