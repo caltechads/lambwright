@@ -32,7 +32,10 @@ from lambwright.services.validate_service import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
+
+    from lambwright.models.config import EnvironmentSpec, FunctionSpec
+    from lambwright.services.gateway import StateGateway
 
 from .cli import cli
 from .release import (
@@ -87,7 +90,13 @@ def _mask_strings(data: Any, mask: Callable[[str], str]) -> Any:
     return data
 
 
-def _build_specs(environment, config_file, env_file, only, state_gateway):
+def _build_specs(
+    environment: str,
+    config_file: str,
+    env_file: str | None,
+    only: Sequence[str],
+    state_gateway: StateGateway,
+) -> tuple[list[FunctionSpec], EnvironmentSpec, Callable[[str], str]]:
     """
     Resolve the Functions for an Environment, redacting sensitive Lookup values.
 

@@ -25,13 +25,16 @@ class Problem:
 
     Args:
         level: ``error`` fails validation; ``warning`` is only reported.
-        message: What is wrong; never contains a sensitive Lookup value.
+        message: What is wrong. Problems from resolving placeholders are already
+            masked; Preflight Problems carry the raw ``spec.image`` and the caller
+            must mask them (``PlanService`` and the CLI do) before printing.
 
     """
 
     #: ``error`` fails validation; ``warning`` is only reported.
     level: Literal["error", "warning"]
-    #: What is wrong; never contains a sensitive Lookup value.
+    #: What is wrong.  Resolution Problems are masked; Preflight Problems may contain
+    #: the raw ``spec.image``, so callers mask the message before printing it.
     message: str
 
 

@@ -71,12 +71,13 @@ class FakeEcr:
         return False
 
 
-#: Where the sentinel is substituted: the Image, a Function environment, and a
-#: memory field that makes pydantic raise a ValidationError.
+#: Where the sentinel is substituted: the Image and a Function environment (these
+#: exercise redaction), and a memory field where ``load_config`` itself rejects the
+#: placeholder with a ValidationError (this exercises that rejection, not redaction).
 PLACES = {
     "image": ("reg/app:${terraform.tok}", {"X": "ok"}, 256),
     "environment": ("reg/app:1.0.0", {"X": "${terraform.tok}"}, 256),
-    "validation-error": ("reg/app:1.0.0", {"X": "ok"}, "${terraform.tok}"),
+    "load-config-rejects-placeholder": ("reg/app:1.0.0", {"X": "ok"}, "${terraform.tok}"),
 }
 
 COMMANDS = {
@@ -121,8 +122,8 @@ def consoles(monkeypatch):
     """Replace every rich console the CLI modules hold with in-memory ones."""
     out, err = io.StringIO(), io.StringIO()
     fakes = {
-        id(cli_utils.console): Console(file=out, width=200),
-        id(cli_utils.stderr_console): Console(file=err, width=200),
+        id(cli_utils.console): Console(file=out, width=10000),
+        id(cli_utils.stderr_console): Console(file=err, width=10000),
     }
     for name, module in list(sys.modules.items()):
         if not name.startswith("lambwright.cli"):
@@ -275,7 +276,7 @@ def test_invalid_config_exits_2_naming_the_field(
 ):
     result, _, _ = _invoke(
         runner, tmp_path, monkeypatch, consoles,
-        place="validation-error", args=argv, gateway=FakeGateway, ecr=TagOkEcr,
+        place="load-config-rejects-placeholder", args=argv, gateway=FakeGateway, ecr=TagOkEcr,
     )  # fmt: skip
     assert result.exit_code == 2  # noqa: PLR2004
     assert "functions.a.memory" in consoles[1].getvalue()

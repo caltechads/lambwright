@@ -70,3 +70,23 @@ def test_old_environments_key_under_a_function_is_rejected():
 def test_override_rejects_env_files_and_secrets(key):
     with pytest.raises(ValidationError):
         make(functions={"hello": {"per_environment_overrides": {"prod": {key: []}}}})
+
+
+def test_function_spec_repr_hides_image_and_environment():
+    from lambwright.models.config import FunctionSpec
+
+    spec = FunctionSpec(
+        name="a",
+        function_name="p-test-a",
+        image="reg/app:SENTINEL-image",
+        command=["h"],
+        description="d",
+        memory=128,
+        timeout=3,
+        ephemeral_storage=512,
+        environment={"K": "SENTINEL-env"},
+    )
+    text = repr(spec)
+    assert "SENTINEL" not in text
+    assert "p-test-a" in text
+    assert spec.image == "reg/app:SENTINEL-image"

@@ -28,7 +28,10 @@ from lambwright.services.preflight import (
 from lambwright.services.release_service import ReleaseService
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
     from pathlib import Path
+
+    from lambwright.models.config import FunctionSpec
 
 from .cli import cli
 from .utils import console, print_error, stderr_console
@@ -89,7 +92,8 @@ class _Redactor:
 
     def __init__(self) -> None:
         """Start as the identity."""
-        self.mask = str
+        #: Masks sensitive text; the identity until the Lookups are loaded.
+        self.mask: Callable[[str], str] = str
 
 
 def _verbose() -> bool:
@@ -131,7 +135,24 @@ def _context(  # noqa: PLR0913  (one parameter per CLI option)
     redactor: _Redactor,
     *,
     preflight: bool = False,
-):
+) -> tuple[list[FunctionSpec], ReleaseService]:
+    """
+    Resolve the Functions and build the service that acts on them.
+
+    Args:
+        environment: The Environment name.
+        config_file: Path to the configuration file.
+        env_file: Optional Env file path.
+        only: Function names to limit to; empty for all.
+        redactor: Receives the mask once the Lookups are loaded.
+
+    Keyword Args:
+        preflight: Whether to run Preflight before each Release.
+
+    Returns:
+        The specs and the ReleaseService, which masks sensitive text.
+
+    """
     from .plan import _build_specs  # noqa: PLC0415  (plan imports this module)
 
     specs, env, redactor.mask = _build_specs(

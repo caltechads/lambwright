@@ -129,13 +129,15 @@ class FunctionSpec(BaseModel):
     name: str
     #: The Lambda function name: ``<project>-<environment>-<name>`` unless overridden.
     function_name: str
-    image: str
+    #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
+    image: str = Field(repr=False)
     command: list[str]
     description: str
     memory: int
     timeout: int
     ephemeral_storage: int
-    environment: dict[str, str]
+    #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
+    environment: dict[str, str] = Field(repr=False)
 
     def settings(self) -> dict[str, Any]:
         """

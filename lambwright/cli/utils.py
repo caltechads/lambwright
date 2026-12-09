@@ -1,6 +1,7 @@
 import sys
 
 from rich.console import Console
+from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
 
@@ -33,14 +34,16 @@ def print_error(message: str, suggestions: list[str] | None = None):
 
     """
     error_panel = Panel(
-        f"[red]{message}[/red]", title="[bold red]Error[/bold red]", border_style="red"
+        f"[red]{escape(message)}[/red]",
+        title="[bold red]Error[/bold red]",
+        border_style="red",
     )
     stderr_console.print(error_panel)
 
     if suggestions:
         stderr_console.print("\n[bold]Suggestions:[/bold]")
         for suggestion in suggestions:
-            stderr_console.print(f"  • {suggestion}")
+            stderr_console.print(f"  • {escape(suggestion)}")
 
 
 def print_success(message: str):
@@ -52,7 +55,7 @@ def print_success(message: str):
 
     """
     success_panel = Panel(
-        f"[green]{message}[/green]",
+        f"[green]{escape(message)}[/green]",
         title="[bold green]Success[/bold green]",
         border_style="green",
     )
@@ -68,7 +71,7 @@ def print_info(message: str):
 
     """
     info_panel = Panel(
-        f"[blue]{message}[/blue]",
+        f"[blue]{escape(message)}[/blue]",
         title="[bold blue]Info[/bold blue]",
         border_style="blue",
     )

@@ -4,6 +4,7 @@ Tests for CLI utilities.
 
 from __future__ import annotations
 
+import io
 from unittest.mock import patch
 
 from rich.console import Console
@@ -55,6 +56,16 @@ class TestCreateProgress:
 
 class TestPrintError:
     """Test error printing functions."""
+
+    def test_print_error_keeps_text_that_looks_like_markup(self):
+        """An unmatched closing tag in a message must not raise or vanish."""
+        buf = io.StringIO()
+        with patch("lambwright.cli.utils.stderr_console", Console(file=buf)):
+            print_error("bad [/x] and [bold] tags", ["try [/y]"])
+        text = buf.getvalue()
+        assert "[/x]" in text
+        assert "[bold]" in text
+        assert "[/y]" in text
 
     def test_print_error_basic(self, capsys):  # noqa: ARG002
         """Test basic error printing."""
