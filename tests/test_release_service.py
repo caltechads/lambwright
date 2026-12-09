@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from lambwright.exc import ConfigurationError, ConflictError, ReleaseError
+from lambwright.exc import ConfigurationError, ConflictError, PreflightError, ReleaseError
 from lambwright.models.config import Config, FunctionSpec
 from lambwright.services.config_loader import resolve
 from lambwright.services.gateway import AliasState
@@ -107,21 +107,21 @@ def pre_svc(gw, *, exists=True, present=True, status="Successful"):
 
 def test_missing_shell_blocks_release_before_any_lambda_write():
     gw = FakeGateway()
-    with pytest.raises(ReleaseError, match="p-test-hello"):
+    with pytest.raises(PreflightError, match="p-test-hello"):
         pre_svc(gw, exists=False).release(SPEC)
     assert gw.calls == []
 
 
 def test_missing_image_tag_blocks_release():
     gw = FakeGateway()
-    with pytest.raises(ReleaseError, match="r/p:1.0.0"):
+    with pytest.raises(PreflightError, match="r/p:1.0.0"):
         pre_svc(gw, present=False).release(SPEC)
     assert gw.calls == []
 
 
 def test_in_progress_update_blocks_release():
     gw = FakeGateway()
-    with pytest.raises(ReleaseError, match="in progress"):
+    with pytest.raises(PreflightError, match="in progress"):
         pre_svc(gw, status="InProgress").release(SPEC)
     assert gw.calls == []
 
@@ -129,7 +129,7 @@ def test_in_progress_update_blocks_release():
 def test_all_errors_listed_together():
     gw = FakeGateway()
     service = pre_svc(gw, exists=False, present=False)
-    with pytest.raises(ReleaseError) as info:
+    with pytest.raises(PreflightError) as info:
         service.release(SPEC)
     assert "p-test-hello" in str(info.value)
     assert "r/p:1.0.0" in str(info.value)

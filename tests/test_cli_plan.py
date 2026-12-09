@@ -171,4 +171,4 @@ def test_status_missing_alias_exits_nonzero(runner, tmp_path, monkeypatch):
         result = runner.invoke(cli, ["status", "test", "--config", write(tmp_path)])
     finally:
         del Gw.get_alias
-    assert result.exit_code != 0
+    assert result.exit_code == 1

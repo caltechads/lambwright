@@ -6,7 +6,7 @@ import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from lambwright.exc import ConflictError, ReleaseError
+from lambwright.exc import ConflictError, PreflightError, ReleaseError
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -130,7 +130,7 @@ class ReleaseService:
             spec: The Function for the Environment.
 
         Raises:
-            ReleaseError: Listing every error together.
+            PreflightError: Listing every error together (exit code 2, like plan).
 
         """
         if self._preflight is None:
@@ -140,7 +140,7 @@ class ReleaseService:
             msg = self._redact(
                 f"{spec.function_name}: preflight failed: " + "; ".join(errors)
             )
-            raise ReleaseError(msg)
+            raise PreflightError(msg)
 
     def promote(
         self,

@@ -9,6 +9,10 @@ class ConfigurationError(LambwrightError):
     """Raised when settings or configuration fails."""
 
 
+class PreflightError(ConfigurationError):
+    """Raised when Preflight reports an error before a Release.  Exit code 2."""
+
+
 class FileError(LambwrightError):
     """Raised when file I/O operations fail."""
 

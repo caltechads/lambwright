@@ -22,9 +22,15 @@ Enhancements
   compared yet, and plan says so.
 - Add ``lambwright status ENVIRONMENT``, which shows each Function's live Version, Alias
   routing and published Versions; ``--output json`` prints JSON.
-- ``release`` now runs Preflight before any write: the Shell exists, the image tag exists
-  in ECR and no update is in progress. For a project with several Functions, Preflight
+- ``release`` now runs Preflight before each Function's first write: the Shell exists, the image tag exists
+  in ECR and no update is in progress. A Preflight failure exits 2, like ``plan``; other
+  Release failures still exit 1. For a project with several Functions, Preflight
   runs for each Function inside the release loop.
+- ``promote``, ``demote`` and ``status`` read the Terraform state (credentials from
+  ``terraform.profile``) and need any ``${env.X}`` values from ``--env-file`` when the file
+  uses ``${terraform.*}`` or ``${env.*}``, because they resolve the whole configuration
+  to compute Function names. An expired state-bucket session therefore makes ``demote``
+  fail during an incident rollback.
 
 Upgrade notes
 ^^^^^^^^^^^^^

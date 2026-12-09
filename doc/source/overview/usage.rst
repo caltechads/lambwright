@@ -57,7 +57,17 @@ These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status`` and
 ``lambwright.yml``) and ``--env-file`` (a ``KEY=value`` file for ``${env.X}``).
 ``schema`` takes neither. ``plan``, ``status`` and ``release`` also take ``--function``
 (repeatable) to limit the Functions. Exit codes: 0 ok, 1 failure, 2 bad
-configuration or a failed check, 3 timeout, 4 conflict.
+configuration or a failed check (including a Preflight failure in ``release``),
+3 timeout, 4 conflict.
+
+.. note::
+
+   ``promote``, ``demote`` and ``status`` resolve the whole configuration only to
+   compute the Function names. When the file uses ``${terraform.*}`` they read the
+   Terraform state (with the credentials of ``terraform.profile``), and when it uses
+   ``${env.*}`` they need those values from ``--env-file``. For an incident rollback
+   this means an expired state-bucket session makes ``demote`` fail until the
+   session is renewed.
 
 validate
 ^^^^^^^^
@@ -119,10 +129,11 @@ JSON list.
 release
 ^^^^^^^
 
-Before it writes anything, ``release`` runs Preflight for each Function: the Shell
+Before each Function's first write, ``release`` runs Preflight for that Function: the Shell
 exists, the image tag exists in ECR, and no update is in progress. The ECR check needs
 the IAM permission ``ecr:BatchGetImage``, and looks in the session's own registry, so
-an image in another account's registry may be reported missing.
+an image in another account's registry may be reported missing. A Preflight failure
+lists every failing check and exits 2, like ``plan``; any other Release failure exits 1.
 
 With several Functions, Preflight runs for each one inside the release loop, so a
 failure for one Function can come after an earlier Function has been released.
