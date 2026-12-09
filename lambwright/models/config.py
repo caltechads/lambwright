@@ -8,9 +8,34 @@ Models for ``lambwright.yml``.
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
+
+#: A secret value must be exactly one ``${env.NAME}`` reference.
+_ENV_REFERENCE = re.compile(r"\$\{env\.[A-Za-z_][A-Za-z0-9_]*\}")
+#: Secret names are UPPER_SNAKE and double as environment variable names.
+_SECRET_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
+
+
+def _string_to_list(value: Any) -> Any:
+    """
+    Accept a single string where a list of strings is expected.
+
+    Args:
+        value: The configured value.
+
+    Returns:
+        A one-item list for a string, otherwise the value unchanged.
+
+    """
+    return [value] if isinstance(value, str) else value
 
 
 class EnvironmentSpec(BaseModel):
@@ -22,6 +47,118 @@ class EnvironmentSpec(BaseModel):
     profile: str
     #: AWS region.
     region: str = "us-west-2"
+    #: Env file layers applied to every Function in this Environment.
+    env_files: list[str] = Field(default_factory=list)
+
+    _env_files_list = field_validator("env_files", mode="before")(_string_to_list)
+
+
+class SecretEntry(BaseModel):
+    """One secret: a reference to a local value, and an optional KMS key."""
+
+    # Never echo the rejected input: it may be a literal secret.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    #: Exactly one ``${env.NAME}`` reference.
+    value: str
+    #: KMS key for this secret, overriding the block default.
+    kms_key_arn: str | None = None
+
+    @field_validator("value")
+    @classmethod
+    def _value_is_single_env_reference(cls, value: str) -> str:
+        """
+        Require the value to be exactly one ``${env.NAME}`` reference.
+
+        Args:
+            value: The configured value.
+
+        Returns:
+            The unchanged value.
+
+        Raises:
+            ValueError: If the value is a literal or mixed; the message never
+                includes the value.
+
+        """
+        if not _ENV_REFERENCE.fullmatch(value):
+            msg = "secret value must be exactly one ${env.NAME} reference"
+            raise ValueError(msg)
+        return value
+
+
+class SecretsBlock(BaseModel):
+    """A ``secrets:`` mapping: ``default_kms_key_arn`` plus secret entries."""
+
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    #: KMS key used by entries without their own ``kms_key_arn``.
+    default_kms_key_arn: str | None = None
+    #: Secrets keyed by UPPER_SNAKE name.
+    entries: dict[str, SecretEntry] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _lift_default_and_entries(cls, data: Any) -> Any:
+        """
+        Build the block from the flat YAML mapping.
+
+        Args:
+            data: The raw mapping.
+
+        Returns:
+            ``default_kms_key_arn`` lifted out and the rest as ``entries``, with a
+            bare string turned into ``{"value": ...}``; other input unchanged.
+
+        """
+        if not isinstance(data, dict):
+            return data
+        rest = {k: v for k, v in data.items() if k != "default_kms_key_arn"}
+        entries = {
+            k: {"value": v} if isinstance(v, str) else v for k, v in rest.items()
+        }
+        return {
+            "default_kms_key_arn": data.get("default_kms_key_arn"),
+            "entries": entries,
+        }
+
+    @field_validator("entries")
+    @classmethod
+    def _names_are_upper_snake(
+        cls, value: dict[str, SecretEntry]
+    ) -> dict[str, SecretEntry]:
+        """
+        Require at least one entry and UPPER_SNAKE names.
+
+        Args:
+            value: The parsed entries.
+
+        Returns:
+            The unchanged entries.
+
+        Raises:
+            ValueError: If there are no entries or a name is not UPPER_SNAKE.
+
+        """
+        if not value:
+            msg = "secrets must declare at least one secret"
+            raise ValueError(msg)
+        for name in value:
+            if not _SECRET_NAME.fullmatch(name):
+                msg = f"secret name {name!r} must be UPPER_SNAKE"
+                raise ValueError(msg)
+        return value
+
+
+def _no_secrets() -> SecretsBlock:
+    """
+    Return the block used when ``secrets:`` is absent.
+
+    Returns:
+        A block with no entries, built without validation.
+
+    """
+    return SecretsBlock.model_construct(default_kms_key_arn=None, entries={})
 
 
 class FunctionOverride(BaseModel):
@@ -40,12 +177,20 @@ class FunctionOverride(BaseModel):
 class FunctionConfig(FunctionOverride):
     """One Function as written in the file."""
 
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
     memory: int = Field(default=256, ge=128, le=10240)
     timeout: int = Field(default=30, ge=1, le=900)
     ephemeral_storage: int = Field(default=512, ge=512, le=10240)
     environment: dict[str, str] = Field(default_factory=dict)
+    #: Env file layers for this Function.
+    env_files: list[str] = Field(default_factory=list)
+    #: This Function's secrets.
+    secrets: SecretsBlock = Field(default_factory=_no_secrets)
     #: Per-Environment overrides, keyed by Environment name.
     per_environment_overrides: dict[str, FunctionOverride] = Field(default_factory=dict)
+
+    _env_files_list = field_validator("env_files", mode="before")(_string_to_list)
 
 
 class TerraformConfig(BaseModel):
@@ -110,7 +255,8 @@ class TerraformConfig(BaseModel):
 class Config(BaseModel):
     """The whole ``lambwright.yml``."""
 
-    model_config = ConfigDict(extra="forbid")
+    # The root model's setting governs nested errors; secrets must not be echoed.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     project: str
     #: Python package that holds ``functions/<name>.py``.
@@ -121,6 +267,23 @@ class Config(BaseModel):
     terraform: TerraformConfig | None = None
     environments: dict[str, EnvironmentSpec]
     functions: dict[str, FunctionConfig]
+    #: Project-scope secrets.
+    secrets: SecretsBlock = Field(default_factory=_no_secrets)
+
+
+class SecretSpec(BaseModel):
+    """One secret for one Function and Environment, ready to apply."""
+
+    model_config = ConfigDict(frozen=True)
+
+    #: The last part of ``path``; also the injected environment variable name.
+    name: str
+    scope: Literal["project", "function"]
+    #: Secrets Manager path.
+    path: str
+    kms_key_arn: str
+    #: Environment key in the local env source that supplies the value.
+    env_key: str
 
 
 class FunctionSpec(BaseModel):
@@ -138,6 +301,7 @@ class FunctionSpec(BaseModel):
     ephemeral_storage: int
     #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
     environment: dict[str, str] = Field(repr=False)
+    secrets: list[SecretSpec] = Field(default_factory=list)
 
     def settings(self) -> dict[str, Any]:
         """
