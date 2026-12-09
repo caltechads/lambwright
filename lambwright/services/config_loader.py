@@ -151,6 +151,22 @@ def _walk(node: Any, values: dict[str, str], state: _LazyState | None = None) ->
     return node
 
 
+def function_name(project: str, environment: str, name: str) -> str:
+    """
+    Build the Lambda function name of a Function in an Environment.
+
+    Args:
+        project: The project name.
+        environment: The Environment name.
+        name: The Function name in the file; empty gives the shared prefix.
+
+    Returns:
+        ``<project>-<environment>-<name>``.
+
+    """
+    return f"{project}-{environment}-{name}"
+
+
 def load_config(path: Path) -> Config:
     """
     Parse the file without filling placeholders.
@@ -233,7 +249,7 @@ def resolve(
         specs.append(
             FunctionSpec(
                 name=name,
-                function_name=f"{config.project}-{environment}-{name}",
+                function_name=function_name(config.project, environment, name),
                 image=image,
                 command=[
                     merged["handler"] or f"{config.package}.functions.{name}.handler"

@@ -52,6 +52,12 @@ class LambdaGateway(Protocol):
     def list_versions(self, function_name: str) -> list[str]:
         """Return published Version numbers, ascending, without ``$LATEST``."""
 
+    def function_exists(self, function_name: str) -> bool:
+        """Say whether a Function exists."""
+
+    def list_function_names(self, prefix: str) -> list[str]:
+        """Return the names of Functions whose name starts with ``prefix``."""
+
 
 class BotocraftGateway:
     """
@@ -207,6 +213,25 @@ class BotocraftGateway:
             if v.Version and v.Version != "$LATEST"
         ]
         return [str(n) for n in sorted(found)]
+
+    def function_exists(self, function_name: str) -> bool:
+        """Say whether a Function exists."""
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        try:
+            return self._fns.get(function_name) is not None
+        except ClientError as err:
+            if err.response.get("Error", {}).get("Code") == "ResourceNotFoundException":
+                return False
+            raise
+
+    def list_function_names(self, prefix: str) -> list[str]:
+        """Return the names of Functions whose name starts with ``prefix``."""
+        return sorted(
+            str(fn.FunctionName)
+            for fn in self._fns.list()
+            if fn.FunctionName and fn.FunctionName.startswith(prefix)
+        )
 
 
 class StateGateway(Protocol):

@@ -46,6 +46,12 @@ class FakeGateway:
     def list_versions(self, n):
         return self.versions
 
+    def function_exists(self, n):
+        return True
+
+    def list_function_names(self, prefix):
+        return []
+
 
 SPEC = FunctionSpec(
     name="hello",
