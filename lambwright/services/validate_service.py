@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from collections.abc import Mapping
 
     from lambwright.models.config import Config, FunctionSpec
+    from lambwright.services.env_files import EnvSource
     from lambwright.services.gateway import LambdaGateway
     from lambwright.services.lookups import LookupReader, Lookups
 
@@ -176,7 +177,7 @@ class ValidateService:
         config: Config,
         environment: str,
         version: str,
-        env_file: Mapping[str, str] | None = None,
+        env: EnvSource | None = None,
         *,
         terraform: bool = False,
         shells: bool = False,
@@ -188,7 +189,7 @@ class ValidateService:
             config: The loaded file.
             environment: Environment name.
             version: The project version.
-            env_file: Values for ``${env.X}``.
+            env: Each Function's values for ``${env.X}``, from its Env files.
 
         Keyword Args:
             terraform: Read the statefile and check ``${terraform.*}``; otherwise
@@ -200,9 +201,7 @@ class ValidateService:
 
         """
         problems: list[Problem] = []
-        specs = self._resolve(
-            config, environment, version, dict(env_file or {}), terraform, problems
-        )
+        specs = self._resolve(config, environment, version, env, terraform, problems)
         if specs is not None and shells and self._gateway is not None:
             problems.extend(self._check_shells(config, environment, specs))
         return problems
@@ -212,7 +211,7 @@ class ValidateService:
         config: Config,
         environment: str,
         version: str,
-        env_file: dict[str, str],
+        env: EnvSource | None,
         terraform: bool,
         problems: list[Problem],
     ) -> list[FunctionSpec] | None:
@@ -223,7 +222,7 @@ class ValidateService:
             config: The loaded file.
             environment: Environment name.
             version: The project version.
-            env_file: Values for ``${env.X}``.
+            env: Each Function's values for ``${env.X}``.
             terraform: Whether to read the statefile.
             problems: Where problems are appended.
 
@@ -238,14 +237,7 @@ class ValidateService:
         if config.terraform is None:
             lookups = None
         try:
-            specs = resolve(
-                config,
-                environment,
-                version,
-                lookups=lookups,
-                # transitional: removed in Task 7
-                env_file=env_file,
-            )
+            specs = resolve(config, environment, version, env, lookups)
         except ConfigurationError as exc:
             text = recording.redact(str(exc)) if recording else str(exc)
             problems.append(Problem("error", text))

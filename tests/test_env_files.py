@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 
 from lambwright.exc import ConfigurationError
-from lambwright.services.env_files import EnvFileLayers, EnvValues
+from lambwright.models.config import Config, SecretSpec
+from lambwright.services.env_files import EnvFileLayers, EnvValues, FunctionEnvValues
 from lambwright.services.replacements import ReplacementValues
 
 REPL = ReplacementValues("proj", "prod", "1.2.3").values("fn")
@@ -80,3 +82,107 @@ def test_parse_matches_existing_rules(tmp_path: Path) -> None:
 def test_repr_hides_values() -> None:
     secret = EnvValues({"K": "s3cr3t-value"}, {"K": "f.env"})
     assert "s3cr3t-value" not in repr(secret)
+
+
+# --- redaction --------------------------------------------------------------
+
+ESCAPABLE = 'pa"ss\\wörd\nline'
+
+
+def test_redact_masks_each_value_and_its_escaped_forms() -> None:
+    env = EnvValues({"A": ESCAPABLE, "B": "plain-value"}, {})
+    text = f"{ESCAPABLE} {ESCAPABLE!r} {json.dumps(ESCAPABLE)} plain-value"
+    masked = env.redact(text)
+    assert masked == "*** '***' \"***\" ***"
+
+
+def test_redact_never_masks_with_an_empty_value() -> None:
+    env = EnvValues({"EMPTY": "", "A": "value-a"}, {})
+    assert env.redact("text value-a") == "text ***"
+
+
+def test_redact_masks_the_longest_value_first() -> None:
+    env = EnvValues({"S": "abc", "L": "abcdef"}, {})
+    assert env.redact("abcdef abc") == "*** ***"
+
+
+# --- per-Function layering --------------------------------------------------
+
+KMS = "arn:aws:kms:us-west-2:1:key/k"
+
+
+def config(functions, env_files=(".env.test",), secrets=None):
+    raw = {
+        "project": "app",
+        "package": "app",
+        "image": "reg/app:1",
+        "environments": {"test": {"profile": "p", "env_files": list(env_files)}},
+        "functions": functions,
+    }
+    if secrets:
+        raw["secrets"] = secrets
+    return Config.model_validate(raw)
+
+
+def test_function_files_follow_the_environment_files(tmp_path: Path) -> None:
+    (tmp_path / ".env.test").write_text("A=env\nB=env\n")
+    (tmp_path / "a.env").write_text("B=a\n")
+    cfg = config({"a": {"env_files": ["a.env"]}, "b": {}})
+    layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
+    assert layers.for_function("a").values == {"A": "env", "B": "a"}
+    assert layers.for_function("b").values == {"A": "env", "B": "env"}
+    assert layers.for_function(None).values == {"A": "env", "B": "env"}
+
+
+def test_function_placeholder_in_environment_file_path(tmp_path: Path) -> None:
+    (tmp_path / "a.env").write_text("K=a\n")
+    cfg = config({"a": {}}, env_files=["${lambwright.function}.env"])
+    layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
+    assert layers.for_function("a").values == {"K": "a"}
+
+
+def test_files_are_read_once_per_function(tmp_path: Path) -> None:
+    (tmp_path / ".env.test").write_text("A=1\n")
+    layers = FunctionEnvValues(config({"a": {}}), "test", "1.0", tmp_path)
+    first = layers.for_function("a")
+    (tmp_path / ".env.test").unlink()
+    assert layers.for_function("a") is first
+
+
+def test_for_secrets_takes_project_values_from_the_environment_layer(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / ".env.test").write_text("S=env\nT=env\n")
+    (tmp_path / "a.env").write_text("S=a\nT=a\n")
+    cfg = config(
+        {"a": {"env_files": "a.env", "secrets": {"T": "${env.T}"}}},
+        secrets={"default_kms_key_arn": KMS, "S": "${env.S}"},
+    )
+    layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
+    project = SecretSpec(
+        name="S", scope="project", path="/app/test/S", kms_key_arn=KMS, env_key="S"
+    )
+    own = SecretSpec(
+        name="T", scope="function", path="/app/test/a/T", kms_key_arn=KMS, env_key="T"
+    )
+    got = layers.for_secrets({"a": [project, own]})
+    assert got["/app/test/S"].values["S"] == "env"
+    assert got["/app/test/a/T"].values["T"] == "a"
+
+
+def test_layers_redact_the_union_of_every_loaded_value(tmp_path: Path) -> None:
+    (tmp_path / ".env.test").write_text("E=env-value\n")
+    (tmp_path / "a.env").write_text("K=abc\n")
+    (tmp_path / "b.env").write_text("K=abcdef\n")
+    cfg = config({"a": {"env_files": "a.env"}, "b": {"env_files": "b.env"}})
+    layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
+    assert layers.redact("abcdef") == "abcdef"  # nothing loaded yet
+    layers.for_function("a")
+    layers.for_function("b")
+    assert layers.redact("env-value abcdef abc") == "*** *** ***"
+
+
+def test_env_values_is_its_own_source() -> None:
+    env = EnvValues({"A": "1"}, {})
+    assert env.for_function("x") is env
+    assert env.for_function(None) is env

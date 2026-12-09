@@ -14,11 +14,12 @@ from rich.console import Console
 
 from lambwright.cli import plan as plan_cli
 from lambwright.cli import release as release_cli
+from lambwright.cli import secrets as secrets_cli
 from lambwright.cli import validate as validate_cli
 from lambwright.cli import utils as cli_utils
 from lambwright.cli.cli import cli
 from lambwright.services.gateway import AliasState, LiveConfiguration
-from tests.fakes import FakeStateGateway
+from tests.fakes import FakeParameterGateway, FakeStateGateway
 
 SENTINEL = "SENTINEL-s3cr3t-9f2"
 
@@ -77,7 +78,11 @@ class FakeEcr:
 PLACES = {
     "image": ("reg/app:${terraform.tok}", {"X": "ok"}, 256),
     "environment": ("reg/app:1.0.0", {"X": "${terraform.tok}"}, 256),
-    "load-config-rejects-placeholder": ("reg/app:1.0.0", {"X": "ok"}, "${terraform.tok}"),
+    "load-config-rejects-placeholder": (
+        "reg/app:1.0.0",
+        {"X": "ok"},
+        "${terraform.tok}",
+    ),
 }
 
 COMMANDS = {
@@ -91,7 +96,15 @@ COMMANDS = {
     "release-preflight-fails": ["release", "test"],
     "promote": ["promote", "test", "--version", "3"],
     "demote": ["demote", "test"],
+    "secrets-create": ["secrets", "create", "test"],
+    "secrets-update": ["secrets", "update", "test"],
+    "secrets-show": ["secrets", "show", "test"],
+    "secrets-diff": ["secrets", "diff", "test"],
+    "secrets-delete": ["secrets", "delete", "test"],
 }
+
+#: The Secret every sentinel config declares, and its Parameter.
+SECRET_PATH = "/app/test/TOKEN"
 
 
 def _write(tmp_path, place):
@@ -100,16 +113,41 @@ def _write(tmp_path, place):
         "project": "app",
         "package": "app",
         "image": image,
-        "environments": {"test": {"profile": "p"}},
+        "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
         "terraform": {
             "statefile": "s3://bkt/tf.tfstate",
             "lookups": {"tok": "token"},
         },
+        # The sensitive Lookup is also the Secret's KMS key.
+        "secrets": {"default_kms_key_arn": "${terraform.tok}", "TOKEN": "${env.TOK}"},
         "functions": {"a": {"memory": memory, "environment": env}},
     }
+    (tmp_path / ".env.test").write_text("TOK=plain-token\n")
     (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     return str(tmp_path / "lambwright.yml")
+
+
+def _stored(value):
+    """A Parameter Store holding ``value`` at the Secret's path, if any."""
+    params = FakeParameterGateway()
+    if value is not None:
+        params.put(SECRET_PATH, value, "k")
+    return params
+
+
+def _patch_gateways(monkeypatch, state, gateway, ecr, params):
+    """Point every command module at the fakes."""
+    for module in (validate_cli, plan_cli, release_cli, secrets_cli):
+        monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
+        monkeypatch.setattr(module, "BotocraftGateway", gateway, raising=False)
+        monkeypatch.setattr(module, "BotocraftEcrGateway", ecr, raising=False)
+        monkeypatch.setattr(
+            module,
+            "BotocraftParameterGateway",
+            lambda profile, region: params,
+            raising=False,
+        )
 
 
 @pytest.fixture(autouse=True)
@@ -149,10 +187,7 @@ def _invoke(  # noqa: PLR0913
     value=SENTINEL,
 ):
     state = FakeStateGateway({"token": {"value": value, "sensitive": sensitive}})
-    for module in (validate_cli, plan_cli, release_cli):
-        monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
-        monkeypatch.setattr(module, "BotocraftGateway", gateway, raising=False)
-        monkeypatch.setattr(module, "BotocraftEcrGateway", ecr, raising=False)
+    _patch_gateways(monkeypatch, state, gateway, ecr, _stored("old-token"))
     cfg = _write(tmp_path, place)
     result = runner.invoke(cli, [*args, "--config", cfg])
     seen = [result.output, result.stdout, result.stderr, repr(result.exception)]
@@ -445,3 +480,154 @@ def test_verbose_traceback_masks_a_repr_escaped_value(
         assert all("SENTINEL-s3cr3t" not in text for text in seen)
     else:
         assert repr(ESCAPABLE)[1:-1] in err
+
+
+# --- a Secret value read from an Env file -------------------------------------
+
+ENV_SENTINEL = "ENVSENTINEL-p4ss-7c1"
+
+#: Where the Env file value is used besides the Secret: the Image, a Function
+#: environment variable, or nowhere else.
+ENV_PLACES = {
+    "image": ("reg/app:${env.TOK}", {"X": "ok"}),
+    "environment": ("reg/app:1.0.0", {"X": "${env.TOK}"}),
+    "secret-only": ("reg/app:1.0.0", {"X": "ok"}),
+}
+
+KMS = "arn:aws:kms:us-west-2:1:key/k"
+
+
+def _write_env(tmp_path, place, value=ENV_SENTINEL):
+    image, env = ENV_PLACES[place]
+    raw = {
+        "project": "app",
+        "package": "app",
+        "image": image,
+        "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
+        "secrets": {"default_kms_key_arn": KMS, "TOKEN": "${env.TOK}"},
+        "functions": {"a": {"env_files": "a.env", "environment": env}},
+    }
+    (tmp_path / ".env.test").write_text(f"TOK={value}\n")
+    (tmp_path / "a.env").write_text("OTHER=x-other\n")
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    return str(tmp_path / "lambwright.yml")
+
+
+def _invoke_env(  # noqa: PLR0913
+    runner, tmp_path, monkeypatch, consoles, *, place, args, gateway, params
+):
+    _patch_gateways(monkeypatch, FakeStateGateway(), gateway, TagOkEcr, params)
+    cfg = _write_env(tmp_path, place)
+    result = runner.invoke(cli, [*args, "--config", cfg])
+    seen = [result.output, result.stdout, result.stderr, repr(result.exception)]
+    seen.append(str(result.exception))
+    if result.exc_info:
+        seen.append("".join(traceback.format_exception(*result.exc_info)))
+    seen.extend(buf.getvalue() for buf in consoles)
+    return result, seen
+
+
+@pytest.mark.parametrize("stored", ["old-token", None], ids=["stored", "absent"])
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+@pytest.mark.parametrize("command", sorted(COMMANDS))
+@pytest.mark.parametrize("place", sorted(ENV_PLACES))
+def test_env_file_secret_sentinel_never_leaves_the_process(  # noqa: PLR0913
+    runner, tmp_path, monkeypatch, consoles, place, command, verbose, stored
+):
+    FakeGateway.exists = command != "release-preflight-fails"
+    args = (["--verbose"] if verbose else []) + COMMANDS[command]
+    _, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place=place, args=args, gateway=FakeGateway, params=_stored(stored),
+    )  # fmt: skip
+    for text in seen:
+        assert ENV_SENTINEL not in text, (command, place, verbose, text)
+
+
+class EnvExplodingGateway(FakeGateway):
+    """Every Alias read fails with a message that echoes the Env file value."""
+
+    def get_alias(self, name, alias):
+        msg = f"boom reg/app:{ENV_SENTINEL} {ENV_SENTINEL!r}"
+        raise RuntimeError(msg)
+
+
+class EnvExplodingParameters(FakeParameterGateway):
+    """Every write fails with a message that echoes the value."""
+
+    def put(self, name, value, kms_key_arn):
+        from lambwright.exc import ConfigurationError
+
+        msg = f"cannot write {name}: {value!r}"
+        raise ConfigurationError(msg)
+
+
+#: Commands that fail with an error echoing the Env file value.
+EXPLODING = {
+    "release": (["release", "test"], EnvExplodingGateway, "old-token"),
+    "promote": (["promote", "test", "--version", "3"], EnvExplodingGateway, None),
+    "status": (["status", "test"], EnvExplodingGateway, None),
+    "secrets-create": (["secrets", "create", "test"], FakeGateway, None),
+    "secrets-update": (["secrets", "update", "test"], FakeGateway, "old-token"),
+}
+
+
+@pytest.mark.parametrize("masked", [True, False], ids=["masked", "control"])
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+@pytest.mark.parametrize("command", sorted(EXPLODING))
+def test_env_file_value_in_error_text_is_masked(  # noqa: PLR0913
+    runner, tmp_path, monkeypatch, consoles, command, verbose, masked
+):
+    """With the mask the value is gone; without it (control) the capture sees it."""
+    from lambwright.services import env_files
+
+    if not masked:
+        monkeypatch.setattr(
+            env_files.FunctionEnvValues, "redact", lambda self, text: text
+        )
+    argv, gateway, stored = EXPLODING[command]
+    params = EnvExplodingParameters()
+    if stored is not None:
+        FakeParameterGateway.put(params, SECRET_PATH, stored, KMS)
+    args = (["--verbose"] if verbose else []) + argv
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="secret-only", args=args, gateway=gateway, params=params,
+    )  # fmt: skip
+    assert result.exit_code == 1, _everything(seen)
+    if masked:
+        assert ENV_SENTINEL not in _everything(seen)
+    else:
+        assert ENV_SENTINEL in _everything(seen)
+
+
+@pytest.mark.parametrize("command", ["plan", "release"])
+def test_env_file_value_control_flows_without_the_mask(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    """Positive control: the Image carries the value into the output unmasked."""
+    from lambwright.services import env_files
+
+    monkeypatch.setattr(env_files.FunctionEnvValues, "redact", lambda self, t: t)
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=[command, "test"], gateway=FakeGateway,
+        params=_stored("old-token"),
+    )  # fmt: skip
+    assert result.exit_code == 0, _everything(seen)
+    assert ENV_SENTINEL in _everything(seen)
+
+
+@pytest.mark.parametrize("command", ["plan", "release"])
+def test_env_file_value_is_masked_in_successful_output(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=[command, "test"], gateway=FakeGateway,
+        params=_stored("old-token"),
+    )  # fmt: skip
+    assert result.exit_code == 0, _everything(seen)
+    assert "reg/app:***" in _everything(seen)
+    assert ENV_SENTINEL not in _everything(seen)

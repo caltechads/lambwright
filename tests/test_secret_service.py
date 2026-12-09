@@ -163,3 +163,28 @@ def test_delete_returns_paths():
     assert deleted == ["/app/a", "/app/shared"]
     assert gw.get("/app/a") is None
     assert gw.get("/app/shared") is None
+
+
+def test_values_can_come_per_path():
+    svc, gw, _ = build()
+    a = spec("t", path="/app/a/T", env_key="T")
+    b = spec("t", path="/app/b/T", env_key="T")
+    svc.create([a, b], {"/app/a/T": env(T="value-a"), "/app/b/T": env(T="value-b")})
+    assert gw.get("/app/a/T").value == "value-a"
+    assert gw.get("/app/b/T").value == "value-b"
+
+
+def test_per_path_values_missing_a_path_is_a_configuration_error():
+    svc, _, _ = build()
+    with pytest.raises(ConfigurationError, match="/app/a/T"):
+        svc.diff([spec("t", path="/app/a/T", env_key="T")], {})
+
+
+def test_show_returns_versions_and_never_values():
+    svc, gw, _ = build()
+    gw.put("/app/a", "first-value", KEY)
+    gw.put("/app/a", "second-value", KEY)
+    stored = svc.show([spec("a"), spec("b"), spec("a")])
+    assert [(s.path, s.version) for s in stored] == [("/app/a", 2), ("/app/b", None)]
+    assert "second-value" not in repr(stored)
+    assert not hasattr(stored[0], "value")

@@ -5,6 +5,7 @@ import pytest
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config
 from lambwright.services.config_loader import resolve
+from lambwright.services.env_files import EnvValues
 from lambwright.services.lookups import TerraformLookups
 from tests.fakes import FakeStateGateway
 
@@ -87,14 +88,13 @@ def test_existing_env_and_version_placeholders_unchanged():
         terraform=False,
         env={"T": "${env.TOKEN}", "E": "${environment}", "V": "${version}"},
     )
-    (spec,) = resolve(cfg, "test", "1.0", env_file={"TOKEN": "x"})
+    (spec,) = resolve(cfg, "test", "1.0", EnvValues({"TOKEN": "x"}, {}))
     assert spec.environment == {"T": "x", "E": "test", "V": "1.0"}
     assert spec.image == "reg/app:1.0"
 
 
 # --- secrets and EnvValues ---------------------------------------------------
 
-from lambwright.services.env_files import EnvValues  # noqa: E402
 
 KMS = "arn:aws:kms:us-west-2:1:key/k"
 
@@ -152,10 +152,35 @@ def test_resolve_fills_env_from_env_values():
     assert spec.environment == {"T": "x"}
 
 
-def test_resolve_env_and_env_file_are_mutually_exclusive():
+def test_resolve_has_no_env_file_keyword():
     cfg = make(terraform=False)
-    with pytest.raises(ValueError, match="not both"):
-        resolve(cfg, "test", "1.0", EnvValues({}, {}), env_file={})
+    with pytest.raises(TypeError):
+        resolve(cfg, "test", "1.0", env_file={})  # type: ignore[call-arg]
+
+
+class _PerFunction:
+    """An Env source with a different value per Function."""
+
+    def __init__(self):
+        self.asked = []
+
+    def for_function(self, name):
+        self.asked.append(name)
+        return EnvValues({"TOKEN": f"for-{name}"}, {})
+
+
+def test_resolve_asks_the_env_source_per_function():
+    cfg = make(terraform=False, env={"T": "${env.TOKEN}"})
+    source = _PerFunction()
+    (spec,) = resolve(cfg, "test", "1.0", source)
+    assert spec.environment == {"T": "for-a"}
+    assert source.asked == ["a"]  # the image has no ${env.X}: no Environment layer
+
+
+def test_resolve_fills_the_image_from_the_environment_layer():
+    cfg = make(image="reg/app:${env.TOKEN}", terraform=False)
+    (spec,) = resolve(cfg, "test", "1.0", _PerFunction())
+    assert spec.image == "reg/app:for-None"
 
 
 def test_resolve_missing_lookup_raises():

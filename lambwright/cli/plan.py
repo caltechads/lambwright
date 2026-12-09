@@ -30,18 +30,27 @@ from .cli import cli
 from .options import EXIT_CONFIG, _apply, _build_specs, _common, _Redactor, _run
 
 
-def _print(result: PlanResult) -> None:
-    """Print problems, then changes, or say there are none."""
+def _print(result: PlanResult, mask: Callable[[str], str]) -> None:
+    """
+    Print problems, then changes, or say there are none.
+
+    Args:
+        result: What ``PlanService`` found.
+        mask: Masks sensitive text in every line.
+
+    """
     for problem in result.problems:
         colour = "red" if problem.level == "error" else "yellow"
-        click.echo(click.style(problem.level, fg=colour) + f": {problem.message}")
+        click.echo(click.style(problem.level, fg=colour) + f": {mask(problem.message)}")
     for change in result.changes:
         what = f"{change.kind} " if change.kind else ""
         click.echo(
-            f"{change.function}: {change.field}: {what}{change.old} -> {change.new}"
+            mask(
+                f"{change.function}: {change.field}: {what}{change.old} -> {change.new}"
+            )
         )
     for note in result.notes:
-        click.echo(note)
+        click.echo(mask(note))
     if not result.changes:
         click.echo(
             "no configuration changes; image not compared"
@@ -73,14 +82,23 @@ def _mask_strings(data: Any, mask: Callable[[str], str]) -> Any:
 
 @cli.command(help="Show what release would change; change nothing.")
 @_apply(_common)
-def plan(environment, config_file, env_file, only):
-    """Print the changes release would make; exit 2 if Preflight finds an error."""
+def plan(environment, config_file, only):
+    """
+    Print the changes release would make; exit 2 if Preflight finds an error.
+
+    Args:
+        environment: The Environment name.
+        config_file: Path to the configuration file.
+        only: Function names to limit to; empty for all.
+
+    """
     redactor = _Redactor()
 
     def go() -> int:
-        specs, env, redactor.mask = _build_specs(
-            environment, config_file, env_file, only, BotocraftStateGateway()
+        resolved = _build_specs(
+            environment, config_file, only, BotocraftStateGateway(), redactor
         )
+        env = resolved.environment
         gateway = BotocraftGateway(env.profile, env.region)
         preflight = Preflight(
             [
@@ -89,8 +107,8 @@ def plan(environment, config_file, env_file, only):
                 NoReleaseInProgress(gateway),
             ]
         )
-        result = PlanService(gateway, preflight, redactor.mask).plan(specs)
-        _print(result)
+        result = PlanService(gateway, preflight, redactor.mask).plan(resolved.specs)
+        _print(result, redactor.mask)
         return EXIT_CONFIG if result.failed else 0
 
     code = _run(go, redactor)
@@ -101,15 +119,26 @@ def plan(environment, config_file, env_file, only):
 @cli.command(help="Show where live points for each Function; change nothing.")
 @_apply(_common)
 @click.pass_context
-def status(ctx, environment, config_file, env_file, only):
-    """Print each Function's live Version, routing, image and Versions."""
+def status(ctx, environment, config_file, only):
+    """
+    Print each Function's live Version, routing, image and Versions.
+
+    Args:
+        ctx: The click context; ``--output json`` prints JSON.
+        environment: The Environment name.
+        config_file: Path to the configuration file.
+        only: Function names to limit to; empty for all.
+
+    """
     redactor = _Redactor()
 
     def go() -> None:
-        specs, env, redactor.mask = _build_specs(
-            environment, config_file, env_file, only, BotocraftStateGateway()
+        resolved = _build_specs(
+            environment, config_file, only, BotocraftStateGateway(), redactor
         )
-        rows = StatusService(BotocraftGateway(env.profile, env.region)).status(specs)
+        env = resolved.environment
+        gateway = BotocraftGateway(env.profile, env.region)
+        rows = StatusService(gateway).status(resolved.specs)
         if ctx.obj.get("output") == "json":
             # Mask the raw values before json.dumps escapes them.
             masked = _mask_strings([asdict(r) for r in rows], redactor.mask)

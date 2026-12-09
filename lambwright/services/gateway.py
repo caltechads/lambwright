@@ -7,6 +7,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, NoReturn, Protocol
 
 if TYPE_CHECKING:
+    from collections.abc import Callable
+
     from lambwright.models.config import FunctionSpec
 
 
@@ -484,6 +486,82 @@ class ParameterGateway(Protocol):
             name: The Parameter name.
 
         """
+
+
+class LazyParameterGateway:
+    """
+    A ``ParameterGateway`` that builds the real one on first use.
+
+    A Release only reads Parameter Store when a Function has an ``ssm:``
+    reference, so no session for it is made otherwise.
+
+    Args:
+        factory: Builds the real gateway.
+
+    """
+
+    def __init__(self, factory: Callable[[], ParameterGateway]) -> None:
+        """
+        Hold the factory; build nothing yet.
+
+        Args:
+            factory: Builds the real gateway.
+
+        """
+        #: Builds the real gateway.
+        self._factory = factory
+        #: The real gateway, once built.
+        self._inner: ParameterGateway | None = None
+
+    def _gateway(self) -> ParameterGateway:
+        """
+        Build the real gateway the first time it is needed.
+
+        Returns:
+            The real gateway.
+
+        """
+        if self._inner is None:
+            self._inner = self._factory()
+        return self._inner
+
+    def get(self, name: str) -> StoredParameter | None:
+        """
+        Read a decrypted Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        Returns:
+            The value and version, or ``None`` if it does not exist.
+
+        """
+        return self._gateway().get(name)
+
+    def put(self, name: str, value: str, kms_key_arn: str) -> int:
+        """
+        Create or overwrite a SecureString under a KMS key.
+
+        Args:
+            name: The Parameter name.
+            value: The secret value.
+            kms_key_arn: The KMS key that encrypts the value.
+
+        Returns:
+            The new version number.
+
+        """
+        return self._gateway().put(name, value, kms_key_arn)
+
+    def delete(self, name: str) -> None:
+        """
+        Delete a Parameter.
+
+        Args:
+            name: The Parameter name.
+
+        """
+        self._gateway().delete(name)
 
 
 class BotocraftParameterGateway:

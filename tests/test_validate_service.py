@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from lambwright.models.config import Config
+from lambwright.services.env_files import EnvValues
 from lambwright.services.gateway import AliasState
 from lambwright.services.lookups import TerraformLookups
 from lambwright.services.validate_service import ValidateService
@@ -78,9 +79,10 @@ def test_unknown_environment_is_an_error():
 
 def test_unresolved_env_placeholder_is_an_error():
     cfg = make(env={"X": "${env.MISSING}"})
-    probs = ValidateService().check(cfg, "test", "1.0.0", {})
+    probs = ValidateService().check(cfg, "test", "1.0.0", EnvValues({}, {}))
     assert any("env.MISSING" in p.message for p in errors(probs))
-    assert not errors(ValidateService().check(cfg, "test", "1.0.0", {"MISSING": "v"}))
+    env = EnvValues({"MISSING": "v"}, {})
+    assert not errors(ValidateService().check(cfg, "test", "1.0.0", env))
 
 
 def test_lookup_skipped_without_terraform_flag():

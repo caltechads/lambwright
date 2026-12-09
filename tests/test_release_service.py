@@ -4,9 +4,15 @@ from __future__ import annotations
 
 import pytest
 
-from lambwright.exc import ConfigurationError, ConflictError, PreflightError, ReleaseError
+from lambwright.exc import (
+    ConfigurationError,
+    ConflictError,
+    PreflightError,
+    ReleaseError,
+)
 from lambwright.models.config import Config, FunctionSpec
 from lambwright.services.config_loader import resolve
+from lambwright.services.env_files import EnvValues
 from lambwright.services.gateway import AliasState
 from lambwright.services.preflight import (
     ImageTagExists,
@@ -198,16 +204,16 @@ def test_resolve_fills_placeholders_and_overrides():
             },
         }
     )
-    (t,) = resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"})
+    (t,) = resolve(cfg, "test", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}))
     assert t.image == "r/p:1.2.3"
     assert t.environment == {"E": "test", "T": "s"}
     assert t.command == ["p.functions.hello.handler"]
     with pytest.raises(ConfigurationError):  # prod has no TOKEN in the Env file
         resolve(cfg, "prod", "1.2.3")
-    (p,) = resolve(cfg, "prod", "1.2.3", env_file={"TOKEN": "s"})
+    (p,) = resolve(cfg, "prod", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}))
     assert p.memory == 512 and t.memory == 256
     with pytest.raises(ConfigurationError):
-        resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"}, only=["nope"])
+        resolve(cfg, "test", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}), only=["nope"])
 
 
 class _Ordered(FakeGateway):

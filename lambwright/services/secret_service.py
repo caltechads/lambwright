@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
@@ -29,6 +30,20 @@ class SecretChange:
     path: str
     #: ``new`` if absent, ``changed`` if the value differs, ``same`` otherwise.
     status: Literal["new", "changed", "same"]
+
+
+@dataclass(frozen=True)
+class StoredSecret:
+    """Where one Secret is stored and its current version; never its value."""
+
+    #: ``project`` or ``function``.
+    scope: str
+    #: The Secret name.
+    name: str
+    #: The Parameter Store path.
+    path: str
+    #: The Parameter's current version; ``None`` if it does not exist.
+    version: int | None
 
 
 class SecretService:
@@ -89,15 +104,38 @@ class SecretService:
                 raise ConfigurationError(msg)
         return list(seen.values())
 
+    @staticmethod
+    def _value(item: SecretSpec, env: EnvValues | Mapping[str, EnvValues]) -> str:
+        """
+        Find the value that supplies one Secret.
+
+        Args:
+            item: The Secret.
+            env: The Env values for every Secret, or keyed by Secret path.
+
+        Returns:
+            The value.
+
+        Raises:
+            ConfigurationError: If there are no Env values for the Secret's path
+                or its environment key has no value; names the key, never a value.
+
+        """
+        values = env.get(item.path) if isinstance(env, Mapping) else env
+        if values is None or item.env_key not in values.values:
+            msg = f"Secret {item.path}: no value for env key {item.env_key}"
+            raise ConfigurationError(msg)
+        return values.values[item.env_key]
+
     def _plan(
-        self, secrets: Sequence[SecretSpec], env: EnvValues
+        self, secrets: Sequence[SecretSpec], env: EnvValues | Mapping[str, EnvValues]
     ) -> list[tuple[SecretSpec, SecretChange]]:
         """
         Compare each Secret with Parameter Store.
 
         Args:
             secrets: Secrets for every Function.
-            env: The merged Env values.
+            env: The Env values for every Secret, or keyed by Secret path.
 
         Returns:
             ``(spec, change)`` per unique path.
@@ -108,15 +146,13 @@ class SecretService:
         """
         items = self._unique(secrets)
         for item in items:
-            if item.env_key not in env.values:
-                msg = f"Secret {item.path}: no value for env key {item.env_key}"
-                raise ConfigurationError(msg)
+            self._value(item, env)
         plan = []
         for item in items:
             stored = self._gw.get(item.path)
             if stored is None:
                 status: Literal["new", "changed", "same"] = "new"
-            elif stored.value == env.values[item.env_key]:
+            elif stored.value == self._value(item, env):
                 status = "same"
             else:
                 status = "changed"
@@ -124,13 +160,15 @@ class SecretService:
             plan.append((item, change))
         return plan
 
-    def diff(self, secrets: Sequence[SecretSpec], env: EnvValues) -> list[SecretChange]:
+    def diff(
+        self, secrets: Sequence[SecretSpec], env: EnvValues | Mapping[str, EnvValues]
+    ) -> list[SecretChange]:
         """
         Compare the Secrets with Parameter Store; writes nothing.
 
         Args:
             secrets: Secrets for every Function.
-            env: The merged Env values.
+            env: The Env values for every Secret, or keyed by Secret path.
 
         Returns:
             One change per unique path.
@@ -142,14 +180,14 @@ class SecretService:
         return [change for _, change in self._plan(secrets, env)]
 
     def create(
-        self, secrets: Sequence[SecretSpec], env: EnvValues
+        self, secrets: Sequence[SecretSpec], env: EnvValues | Mapping[str, EnvValues]
     ) -> list[SecretChange]:
         """
         Write Secrets that do not exist yet.
 
         Args:
             secrets: Secrets for every Function.
-            env: The merged Env values.
+            env: The Env values for every Secret, or keyed by Secret path.
 
         Returns:
             One change per unique path; ``same`` ones are not written.
@@ -168,14 +206,14 @@ class SecretService:
         return self._apply(plan, env)
 
     def update(
-        self, secrets: Sequence[SecretSpec], env: EnvValues
+        self, secrets: Sequence[SecretSpec], env: EnvValues | Mapping[str, EnvValues]
     ) -> list[SecretChange]:
         """
         Overwrite Secrets whose value changed.
 
         Args:
             secrets: Secrets for every Function.
-            env: The merged Env values.
+            env: The Env values for every Secret, or keyed by Secret path.
 
         Returns:
             One change per unique path; ``same`` ones are not written.
@@ -194,14 +232,16 @@ class SecretService:
         return self._apply(plan, env)
 
     def _apply(
-        self, plan: list[tuple[SecretSpec, SecretChange]], env: EnvValues
+        self,
+        plan: list[tuple[SecretSpec, SecretChange]],
+        env: EnvValues | Mapping[str, EnvValues],
     ) -> list[SecretChange]:
         """
         Write every Secret that is not ``same``.
 
         Args:
             plan: The validated plan.
-            env: The merged Env values.
+            env: The Env values for every Secret, or keyed by Secret path.
 
         Returns:
             The changes.
@@ -217,7 +257,7 @@ class SecretService:
                 self._progress(f"{change.path}: unchanged")
                 continue
             try:
-                self._gw.put(item.path, env.values[item.env_key], item.kms_key_arn)
+                self._gw.put(item.path, self._value(item, env), item.kms_key_arn)
             except LambwrightError as exc:
                 done = ", ".join(written) or "none"
                 msg = (
@@ -228,6 +268,24 @@ class SecretService:
             written.append(change.path)
             self._progress(f"{change.path}: {change.status}")
         return [change for _, change in plan]
+
+    def show(self, secrets: Sequence[SecretSpec]) -> list[StoredSecret]:
+        """
+        Read each Secret's current version; the value read is dropped at once.
+
+        Args:
+            secrets: Secrets for every Function.
+
+        Returns:
+            One entry per unique path.
+
+        """
+        found = []
+        for item in self._unique(secrets):
+            stored = self._gw.get(item.path)
+            version = stored.version if stored is not None else None
+            found.append(StoredSecret(item.scope, item.name, item.path, version))
+        return found
 
     def delete(self, secrets: Sequence[SecretSpec]) -> list[str]:
         """

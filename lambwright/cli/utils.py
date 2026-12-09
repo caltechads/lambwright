@@ -1,9 +1,11 @@
 import sys
+from collections.abc import Sequence
 
 from rich.console import Console
 from rich.markup import escape
 from rich.panel import Panel
 from rich.progress import Progress, SpinnerColumn, TextColumn
+from rich.table import Table
 
 console = Console()
 stderr_console = Console(file=sys.stderr)
@@ -76,3 +78,29 @@ def print_info(message: str):
         border_style="blue",
     )
     stderr_console.print(info_panel)
+
+
+def print_table(headers: Sequence[str], rows: Sequence[Sequence[str]]) -> None:
+    """
+    Print rows as a table on stdout, every cell taken literally (no markup).
+
+    Args:
+        headers: The column titles.
+        rows: The cells, one sequence per row; mask them before calling.
+
+    """
+    table = Table(*(escape(h) for h in headers))
+    for row in rows:
+        table.add_row(*(escape(cell) for cell in row))
+    console.print(table)
+
+
+def print_step(message: str) -> None:
+    """
+    Print one progress line on stderr, taken literally (no markup).
+
+    Args:
+        message: The line; mask it before calling.
+
+    """
+    stderr_console.print(message, markup=False, highlight=False)

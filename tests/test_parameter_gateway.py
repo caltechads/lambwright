@@ -155,3 +155,21 @@ def test_fake_versions_and_repr():
     ).replace(NAME, "")
     fake.delete(NAME)
     assert fake.get(NAME) is None
+
+
+def test_lazy_gateway_builds_the_real_one_on_first_use_only():
+    from lambwright.services.gateway import LazyParameterGateway
+
+    built = []
+
+    def factory():
+        built.append(1)
+        return FakeParameterGateway()
+
+    lazy = LazyParameterGateway(factory)
+    assert built == []
+    assert lazy.put(NAME, "v", KEY) == 1
+    assert lazy.get(NAME).version == 1
+    lazy.delete(NAME)
+    assert lazy.get(NAME) is None
+    assert built == [1]

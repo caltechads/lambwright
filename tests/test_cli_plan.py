@@ -53,12 +53,12 @@ class Ecr:
         return True
 
 
-def write(tmp_path, env=None, terraform=False):
+def write(tmp_path, env=None, terraform=False, env_files=None):
     raw = {
         "project": "app",
         "package": "app",
         "image": "reg/app:${version}",
-        "environments": {"test": {"profile": "p"}},
+        "environments": {"test": {"profile": "p", "env_files": env_files or []}},
         "functions": {"a": {"memory": 256, "environment": env or {}}},
     }
     if terraform:
@@ -126,12 +126,11 @@ def test_plan_unreadable_image_is_not_reported_as_no_changes(
 def test_plan_never_prints_environment_values(runner, tmp_path, monkeypatch):
     patch(monkeypatch)
     Gw.live = replace(BASE, environment={"OLD": "live-sentinel", "K": "live-k"})
-    env_file = tmp_path / ".env"
-    env_file.write_text("SECRET=file-sentinel\n")
-    cfg = write(tmp_path, {"K": "${env.SECRET}", "L": "literal-sentinel"})
-    result = runner.invoke(
-        cli, ["plan", "test", "--config", cfg, "--env-file", str(env_file)]
+    (tmp_path / ".env").write_text("SECRET=file-sentinel\n")
+    cfg = write(
+        tmp_path, {"K": "${env.SECRET}", "L": "literal-sentinel"}, env_files=[".env"]
     )
+    result = runner.invoke(cli, ["plan", "test", "--config", cfg])
     assert result.exit_code == 0, result.output
     assert "sentinel" not in result.output
     assert "environment.K: changed" in result.output
