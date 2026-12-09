@@ -210,18 +210,63 @@ def test_resolve_fills_placeholders_and_overrides():
         resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"}, only=["nope"])
 
 
-def test_release_pins_before_any_lambda_call():
+class _Ordered(FakeGateway):
+    """FakeGateway that records every call, reads and writes, in ``events``."""
+
+    def __init__(self, events):
+        super().__init__()
+        self.events = events
+
+    def __getattribute__(self, attr):
+        value = super().__getattribute__(attr)
+        if attr.startswith("_") or not callable(value) or attr == "events":
+            return value
+        events = super().__getattribute__("events")
+
+        def wrapper(*args, **kwargs):
+            events.append(attr)
+            return value(*args, **kwargs)
+
+        return wrapper
+
+
+def _ordered_service(*, with_preflight):
     from lambwright.services.secret_pinner import SecretPinner
     from tests.fakes import FakeParameterGateway
 
-    gw = FakeGateway()
-    spec = SPEC.model_copy(update={"environment": {"X": "ssm:/p/test/missing"}})
+    events: list[str] = []
+
+    class Params(FakeParameterGateway):
+        def get(self, name):
+            events.append(f"param:{name}")
+            return super().get(name)
+
+    gw = _Ordered(events)
+    preflight = None
+    if with_preflight:
+        checks = [ShellExists(gw), ImageTagExists(_Ecr(True)), NoReleaseInProgress(gw)]
+        preflight = Preflight(checks)
     service = ReleaseService(
-        gw, pinner=SecretPinner(FakeParameterGateway()), sleep=lambda _: None
+        gw, preflight=preflight, pinner=SecretPinner(Params()), sleep=lambda _: None
     )
+    return service, events
+
+
+def test_release_pins_before_any_mutating_lambda_call():
+    service, events = _ordered_service(with_preflight=True)
+    spec = SPEC.model_copy(update={"environment": {"X": "ssm:/p/test/missing"}})
     with pytest.raises(ReleaseError, match="/p/test/missing"):
         service.release(spec)
-    assert gw.calls == []
+    # Preflight's read-only checks, then the failed lookup, and nothing after it.
+    assert events == ["function_exists", "update_status", "param:/p/test/missing"]
+
+
+def test_release_pins_before_get_alias_without_preflight():
+    service, events = _ordered_service(with_preflight=False)
+    spec = SPEC.model_copy(update={"environment": {"X": "ssm:/p/test/missing"}})
+    with pytest.raises(ReleaseError, match="/p/test/missing"):
+        service.release(spec)
+    assert events == ["param:/p/test/missing"]
 
 
 def test_release_sends_pinned_environment():

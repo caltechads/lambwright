@@ -56,14 +56,26 @@ def test_missing_parameter_raises_naming_path():
 
 def test_each_distinct_path_is_looked_up_once():
     class Counting(FakeParameterGateway):
-        calls = 0
+        def __init__(self):
+            super().__init__()
+            self.calls = 0
 
         def get(self, name):
-            Counting.calls += 1
+            self.calls += 1
             return super().get(name)
 
     gw = Counting()
     gw.put("/p/test/db", "v", "arn")
     spec = make_spec({"A": "ssm:/p/test/db", "B": "ssm:/p/test/db"})
     SecretPinner(gw).pin(spec)
-    assert Counting.calls == 1
+    assert gw.calls == 1
+
+
+def test_already_pinned_value_is_not_looked_up():
+    class Forbidden(FakeParameterGateway):
+        def get(self, name):
+            msg = f"unexpected lookup of {name}"
+            raise AssertionError(msg)
+
+    spec = make_spec({"DB": "ssm:/p/test/db:3"})
+    assert SecretPinner(Forbidden()).pin(spec).environment == {"DB": "ssm:/p/test/db:3"}

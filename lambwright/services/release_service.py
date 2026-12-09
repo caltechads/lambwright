@@ -87,6 +87,9 @@ class ReleaseService:
         """
         Create a Version of one Function and, unless told not to, promote it.
 
+        Preflight's read-only checks run first, then Secrets are pinned; both
+        happen before any mutating Lambda call.
+
         Args:
             spec: The Function for the Environment.
 
