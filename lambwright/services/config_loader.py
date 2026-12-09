@@ -9,6 +9,7 @@ import yaml
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, FunctionSpec
+from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -29,14 +30,27 @@ def _replace(text: str, values: dict[str, str]) -> str:
         The text with every placeholder filled.
 
     Raises:
-        ConfigurationError: If a placeholder has no value (``${lookup.X}`` is not
-            supported yet).
+        ConfigurationError: If a placeholder has no value, names an unknown
+            ``lambwright.*`` value, or uses the ``lookup.`` namespace (use
+            ``${terraform.X}``).
 
     """
 
     def fill(match: re.Match[str]) -> str:
         key = match.group(1)
         if key not in values:
+            if key.startswith("lookup."):
+                msg = f"${{{key}}} is not a namespace; use ${{terraform.{key[7:]}}}"
+                raise ConfigurationError(msg)
+            if key.startswith("lambwright."):
+                known = sorted(
+                    k for k in ReplacementValues("", "", "").values("") if "." in k
+                )
+                if key == "lambwright.function":
+                    msg = "${lambwright.function} is only valid inside a function"
+                else:
+                    msg = f"unknown ${{{key}}}; known: {', '.join(known)}"
+                raise ConfigurationError(msg)
             msg = f"no value for ${{{key}}}"
             raise ConfigurationError(msg)
         return values[key]
@@ -124,9 +138,9 @@ def resolve(
     if unknown:
         msg = f"unknown function(s): {sorted(unknown)}"
         raise ConfigurationError(msg)
-    values = {"environment": environment, "version": version}
-    values.update({f"env.{k}": v for k, v in (env_file or {}).items()})
-    image = _replace(config.image, values)
+    replacements = ReplacementValues(config.project, environment, version)
+    env_values = {f"env.{k}": v for k, v in (env_file or {}).items()}
+    image = _replace(config.image, {**replacements.values(), **env_values})
     tail = image.rsplit("/", 1)[-1]
     if ":" not in tail or tail.endswith((":", ":latest")):
         msg = f"image {image!r} must have a tag that is not latest"
@@ -139,7 +153,7 @@ def resolve(
         override = fn.environments.get(environment)
         if override:
             merged.update(override.model_dump(exclude_none=True))
-        merged = _walk(merged, values)
+        merged = _walk(merged, {**replacements.values(name), **env_values})
         specs.append(
             FunctionSpec(
                 name=name,
