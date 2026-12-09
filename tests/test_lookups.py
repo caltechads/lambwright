@@ -1,0 +1,95 @@
+"""Terraform Lookups against a fake state gateway."""
+
+import pytest
+
+from lambwright.exc import ConfigurationError
+from lambwright.models.config import TerraformConfig
+from lambwright.services.lookups import TerraformLookups, statefile_location
+from tests.fakes import FakeStateGateway
+
+REPL = {"lambwright.environment": "prod", "lambwright.project": "p"}
+
+
+def lookups(outputs, declared, gw=None):
+    cfg = TerraformConfig(
+        statefile="s3://bkt/${lambwright.environment}/tf.tfstate", lookups=declared
+    )
+    gw = gw or FakeStateGateway(outputs)
+    return TerraformLookups(cfg, gw).load(REPL), gw
+
+
+def test_location_replaces_lambwright_environment_in_url():
+    assert statefile_location("s3://b/${lambwright.environment}/s", REPL) == (
+        "b",
+        "prod/s",
+    )
+
+
+def test_location_rejects_brace_environment_form():
+    with pytest.raises(ConfigurationError, match="environment"):
+        statefile_location("s3://b/{environment}/s", REPL)
+
+
+def test_location_rejects_non_s3_and_unknown_placeholder():
+    with pytest.raises(ConfigurationError):
+        statefile_location("https://b/k", REPL)
+    with pytest.raises(ConfigurationError, match="foo"):
+        statefile_location("s3://b/${foo}/k", REPL)
+
+
+def test_get_returns_declared_output():
+    v, _ = lookups({"o": {"value": "x", "sensitive": False}}, {"A": "o"})
+    assert v.get("A") == "x"
+
+
+def test_undeclared_lookup_lists_declared_names():
+    v, _ = lookups({}, {"A": "o", "B": "p"})
+    with pytest.raises(ConfigurationError, match="A, B"):
+        v.get("C")
+
+
+def test_declared_output_missing_from_state_errors_only_when_got():
+    v, _ = lookups({}, {"A": "o"})
+    with pytest.raises(ConfigurationError, match="'o'"):
+        v.get("A")
+
+
+def test_list_output_declared_but_unreferenced_is_fine():
+    v, _ = lookups({"o": {"value": [1], "sensitive": False}}, {"A": "o"})
+    assert v.declared == {"A": "o"}
+
+
+def test_list_output_referenced_errors_naming_output():
+    v, _ = lookups({"o": {"value": [1], "sensitive": False}}, {"A": "o"})
+    with pytest.raises(ConfigurationError, match="'o'"):
+        v.get("A")
+
+
+def test_number_and_bool_become_text():
+    v, _ = lookups(
+        {
+            "n": {"value": 3, "sensitive": False},
+            "b": {"value": True, "sensitive": False},
+        },
+        {"N": "n", "B": "b"},
+    )
+    assert (v.get("N"), v.get("B")) == ("3", "true")
+
+
+def test_sensitive_output_redacted_inside_longer_text():
+    v, _ = lookups({"o": {"value": "hunter2", "sensitive": True}}, {"A": "o"})
+    assert v.redact("pw=hunter2!") == "pw=***!"
+
+
+def test_only_declared_outputs_kept():
+    v, _ = lookups(
+        {"o": {"value": "1", "sensitive": False}, "z": {"value": "2", "sensitive": True}},
+        {"A": "o"},
+    )
+    assert set(v.outputs) == {"o"}
+
+
+def test_load_makes_one_gateway_call():
+    v, gw = lookups({"o": {"value": "x", "sensitive": False}}, {"A": "o"})
+    v.get("A")
+    assert gw.calls == [("bkt", "prod/tf.tfstate", None, None)]

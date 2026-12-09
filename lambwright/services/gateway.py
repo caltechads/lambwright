@@ -207,3 +207,51 @@ class BotocraftGateway:
             if v.Version and v.Version != "$LATEST"
         ]
         return [str(n) for n in sorted(found)]
+
+
+class StateGateway(Protocol):
+    """What the Lookups need from S3."""
+
+    def read(
+        self, bucket: str, key: str, profile: str | None, region: str | None
+    ) -> bytes:
+        """Return the bytes of one S3 object."""
+
+
+class BotocraftStateGateway:
+    """``StateGateway`` over botocraft's ``S3Object``."""
+
+    def read(
+        self, bucket: str, key: str, profile: str | None, region: str | None
+    ) -> bytes:
+        """
+        Read one S3 object; ``profile`` ``None`` means the default credential chain.
+
+        Args:
+            bucket: The bucket name.
+            key: The object key.
+            profile: AWS profile, or ``None`` for the default chain.
+            region: AWS region, or ``None`` for the default.
+
+        Returns:
+            The object body.
+
+        Raises:
+            ConfigurationError: If S3 refuses or cannot find the object.
+
+        """
+        import boto3  # noqa: PLC0415
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+        from botocraft.services.s3 import S3Object  # noqa: PLC0415
+
+        from lambwright.exc import ConfigurationError  # noqa: PLC0415
+
+        session = boto3.Session(profile_name=profile, region_name=region)
+        obj = S3Object(BucketName=bucket, Key=key)
+        obj.set_session(session)
+        try:
+            body = obj.contents().Body
+            return body.read() if body is not None else b""
+        except (ClientError, BotoCoreError) as err:
+            msg = f"cannot read s3://{bucket}/{key}: {err}"
+            raise ConfigurationError(msg) from err
