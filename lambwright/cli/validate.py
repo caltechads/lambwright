@@ -37,7 +37,6 @@ def schema() -> None:
 @click.option("--shells", is_flag=True, help="Check Shells and live Aliases in AWS.")
 def validate(environment, config_file, env_file, terraform, shells):
     """Print problems; exit 2 if any is an error."""
-
     redactor = _Redactor()
 
     def go() -> int:

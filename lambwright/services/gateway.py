@@ -131,7 +131,7 @@ class BotocraftGateway:
         """Point ``$LATEST`` at an Image."""
         self._fns.update_code(function_name, image_uri)
 
-    def configuration_model(self, spec: FunctionSpec):  # noqa: ANN201
+    def configuration_model(self, spec: FunctionSpec):
         """
         Build the minimal model sent to ``update_function_configuration``.
 
@@ -192,7 +192,7 @@ class BotocraftGateway:
         weights = cfg.AdditionalVersionWeights if cfg else None
         return AliasState(str(found.FunctionVersion), dict(weights or {}))
 
-    def alias_model(  # noqa: ANN201
+    def alias_model(
         self,
         function_name: str,
         alias: str,

@@ -193,7 +193,7 @@ def load_config(path: Path) -> Config:
         raise ConfigurationError(msg) from exc
 
 
-def resolve(
+def resolve(  # noqa: PLR0913  (config, Environment, version and two value sources)
     config: Config,
     environment: str,
     version: str,

@@ -134,7 +134,6 @@ def _build_specs(environment, config_file, env_file, only, state_gateway):
 @_apply(_common)
 def plan(environment, config_file, env_file, only):
     """Print the changes release would make; exit 2 if Preflight finds an error."""
-
     redactor = _Redactor()
 
     def go() -> int:
@@ -163,7 +162,6 @@ def plan(environment, config_file, env_file, only):
 @click.pass_context
 def status(ctx, environment, config_file, env_file, only):
     """Print each Function's live Version, routing, image and Versions."""
-
     redactor = _Redactor()
 
     def go() -> None:

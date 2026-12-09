@@ -115,7 +115,7 @@ def _run(fn, redactor: _Redactor | None = None):
     except LambwrightError as exc:
         print_error(red.mask(str(exc)))
         raise SystemExit(EXIT_FAILURE) from None
-    except Exception as exc:  # waiter errors and AWS errors
+    except Exception as exc:  # noqa: BLE001  (waiter and AWS errors: mask, then exit 1)
         print_error(red.mask(f"{type(exc).__name__}: {exc}"))
         if _verbose():
             trace = "".join(traceback.format_exception(exc))
@@ -123,7 +123,7 @@ def _run(fn, redactor: _Redactor | None = None):
         raise SystemExit(EXIT_FAILURE) from None
 
 
-def _context(
+def _context(  # noqa: PLR0913  (one parameter per CLI option)
     environment: str,
     config_file: str,
     env_file: str | None,
@@ -190,11 +190,10 @@ def _apply(options):
 @click.option("--expect-live", default=None, help="Refuse unless live is this Version.")
 @click.option("--steps", default=None, help="Gradual Promote, e.g. 10,50,100.")
 @click.option("--interval", type=float, default=60, show_default=True)
-def release(
+def release(  # noqa: PLR0913, PLR0917  (one parameter per CLI option)
     environment, config_file, env_file, only, no_promote, expect_live, steps, interval
 ):
     """Release each Function in file order; stop at the first failure."""
-
     redactor = _Redactor()
 
     def go() -> None:
@@ -218,9 +217,8 @@ def release(
 @click.option("--version", "target", required=True, help="The Version to make live.")
 @click.option("--steps", default=None, help="Gradual, e.g. 10,50,100.")
 @click.option("--interval", type=float, default=60, show_default=True)
-def promote(environment, config_file, env_file, only, target, steps, interval):  # noqa: PLR0913
+def promote(environment, config_file, env_file, only, target, steps, interval):  # noqa: PLR0913, PLR0917
     """Move live for the selected Functions."""
-
     redactor = _Redactor()
 
     def go() -> None:
@@ -238,7 +236,6 @@ def promote(environment, config_file, env_file, only, target, steps, interval): 
 @click.option("--version", "target", default=None, help="A specific earlier Version.")
 def demote(environment, config_file, env_file, only, target):
     """Demote the selected Functions."""
-
     redactor = _Redactor()
 
     def go() -> None:
