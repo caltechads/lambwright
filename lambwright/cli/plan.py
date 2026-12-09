@@ -61,7 +61,7 @@ def _print(result: PlanResult) -> None:
         )
 
 
-def _build_specs(environment, config_file, env_file, only):
+def _build_specs(environment, config_file, env_file, only, state_gateway):
     """
     Resolve the Functions for an Environment, redacting sensitive Lookup values.
 
@@ -70,6 +70,7 @@ def _build_specs(environment, config_file, env_file, only):
         config_file: Path to the configuration file.
         env_file: Optional env file path.
         only: Function names to limit to; empty for all.
+        state_gateway: Reads the Terraform statefile.
 
     Returns:
         The specs, the Environment, and a function masking sensitive text.
@@ -81,7 +82,7 @@ def _build_specs(environment, config_file, env_file, only):
     path = Path(config_file)
     config = load_config(path)
     recording = (
-        RecordingLookups(TerraformLookups(config.terraform, BotocraftStateGateway()))
+        RecordingLookups(TerraformLookups(config.terraform, state_gateway))
         if config.terraform
         else None
     )
@@ -109,7 +110,9 @@ def plan(environment, config_file, env_file, only):
     """Print the changes release would make; exit 2 if Preflight finds an error."""
 
     def go() -> int:
-        specs, env, redact = _build_specs(environment, config_file, env_file, only)
+        specs, env, redact = _build_specs(
+            environment, config_file, env_file, only, BotocraftStateGateway()
+        )
         gateway = BotocraftGateway(env.profile, env.region)
         preflight = Preflight(
             [
@@ -134,7 +137,9 @@ def status(ctx, environment, config_file, env_file, only):
     """Print each Function's live Version, routing, image and Versions."""
 
     def go() -> None:
-        specs, env, _ = _build_specs(environment, config_file, env_file, only)
+        specs, env, _ = _build_specs(
+            environment, config_file, env_file, only, BotocraftStateGateway()
+        )
         rows = StatusService(BotocraftGateway(env.profile, env.region)).status(specs)
         if ctx.obj.get("output") == "json":
             click.echo(json.dumps([asdict(r) for r in rows]))

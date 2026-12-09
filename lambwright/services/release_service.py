@@ -41,6 +41,7 @@ class ReleaseService:
         progress: Called with one line per step.
         sleep: Used between gradual Steps; replaceable in tests.
         preflight: Checks run before a Release writes anything; ``None`` skips them.
+        redact: Masks sensitive Lookup values in every message the service emits.
 
     """
 
@@ -50,12 +51,24 @@ class ReleaseService:
         progress: Callable[[str], None] = lambda _: None,
         sleep: Callable[[float], None] = time.sleep,
         preflight: Preflight | None = None,
+        redact: Callable[[str], str] = str,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
-        self._say = progress
+        self._progress = progress
+        self._redact = redact
         self._sleep = sleep
         self._preflight = preflight
+
+    def _say(self, text: str) -> None:
+        """
+        Report one step with sensitive Lookup values masked.
+
+        Args:
+            text: The progress line.
+
+        """
+        self._progress(self._redact(text))
 
     def release(
         self,
@@ -124,7 +137,9 @@ class ReleaseService:
             return
         errors = [p.message for p in self._preflight.run(spec) if p.level == "error"]
         if errors:
-            msg = f"{spec.function_name}: preflight failed: " + "; ".join(errors)
+            msg = self._redact(
+                f"{spec.function_name}: preflight failed: " + "; ".join(errors)
+            )
             raise ReleaseError(msg)
 
     def promote(

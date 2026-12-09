@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import click
 import tomllib
@@ -13,13 +13,11 @@ from lambwright.exc import (
     LambwrightError,
     ReleaseTimeout,
 )
-from lambwright.services.config_loader import load_config, resolve
 from lambwright.services.gateway import (
     BotocraftEcrGateway,
     BotocraftGateway,
     BotocraftStateGateway,
 )
-from lambwright.services.lookups import TerraformLookups
 from lambwright.services.preflight import (
     ImageTagExists,
     NoReleaseInProgress,
@@ -27,6 +25,9 @@ from lambwright.services.preflight import (
     ShellExists,
 )
 from lambwright.services.release_service import ReleaseService
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 from .cli import cli
 from .utils import console, print_error
@@ -82,25 +83,34 @@ def _parse_env_file(path: Path | None) -> dict[str, str]:
     return values
 
 
-def _run(fn):
-    """Turn lambwright errors into exit codes."""
+class _Redactor:
+    """Masks sensitive Lookup values; set once the Lookups are loaded."""
+
+    def __init__(self) -> None:
+        """Start as the identity."""
+        self.mask = str
+
+
+def _run(fn, redactor: _Redactor | None = None):
+    """Turn lambwright errors into exit codes, masking sensitive Lookup values."""
+    mask = (redactor or _Redactor()).mask
     try:
         return fn()
     except ConflictError as exc:
-        print_error(str(exc))
-        raise SystemExit(EXIT_CONFLICT) from exc
+        print_error(mask(str(exc)))
+        raise SystemExit(EXIT_CONFLICT) from None
     except ReleaseTimeout as exc:
-        print_error(str(exc))
-        raise SystemExit(EXIT_TIMEOUT) from exc
+        print_error(mask(str(exc)))
+        raise SystemExit(EXIT_TIMEOUT) from None
     except ConfigurationError as exc:
-        print_error(str(exc))
-        raise SystemExit(EXIT_CONFIG) from exc
+        print_error(mask(str(exc)))
+        raise SystemExit(EXIT_CONFIG) from None
     except LambwrightError as exc:
-        print_error(str(exc))
-        raise SystemExit(EXIT_FAILURE) from exc
+        print_error(mask(str(exc)))
+        raise SystemExit(EXIT_FAILURE) from None
     except Exception as exc:  # waiter errors and AWS errors
-        print_error(f"{type(exc).__name__}: {exc}")
-        raise SystemExit(EXIT_FAILURE) from exc
+        print_error(mask(f"{type(exc).__name__}: {exc}"))
+        raise SystemExit(EXIT_FAILURE) from None
 
 
 def _context(
@@ -108,25 +118,15 @@ def _context(
     config_file: str,
     env_file: str | None,
     only: tuple[str, ...],
+    redactor: _Redactor,
     *,
     preflight: bool = False,
 ):
-    path = Path(config_file)
-    config = load_config(path)
-    lookups = (
-        TerraformLookups(config.terraform, BotocraftStateGateway())
-        if config.terraform
-        else None
+    from .plan import _build_specs  # noqa: PLC0415  (plan imports this module)
+
+    specs, env, redactor.mask = _build_specs(
+        environment, config_file, env_file, only, BotocraftStateGateway()
     )
-    specs = resolve(
-        config,
-        environment,
-        _project_version(path.resolve().parent),
-        _parse_env_file(Path(env_file) if env_file else None),
-        lookups,
-        only=list(only) or None,
-    )
-    env = config.environments[environment]
     gateway = BotocraftGateway(env.profile, env.region)
     checks = (
         Preflight(
@@ -139,8 +139,10 @@ def _context(
         if preflight
         else None
     )
-    service = ReleaseService(gateway, console.print, preflight=checks)
-    return config, specs, service
+    service = ReleaseService(
+        gateway, console.print, preflight=checks, redact=redactor.mask
+    )
+    return specs, service
 
 
 def _steps(value: str | None) -> list[int]:
@@ -183,9 +185,11 @@ def release(
 ):
     """Release each Function in file order; stop at the first failure."""
 
+    redactor = _Redactor()
+
     def go() -> None:
-        _, specs, service = _context(
-            environment, config_file, env_file, only, preflight=True
+        specs, service = _context(
+            environment, config_file, env_file, only, redactor, preflight=True
         )
         for spec in specs:
             service.release(
@@ -196,7 +200,7 @@ def release(
                 interval=interval,
             )
 
-    _run(go)
+    _run(go, redactor)
 
 
 @cli.command(help="Move live to a Version of one Function.")
@@ -207,14 +211,16 @@ def release(
 def promote(environment, config_file, env_file, only, target, steps, interval):  # noqa: PLR0913
     """Move live for the selected Functions."""
 
+    redactor = _Redactor()
+
     def go() -> None:
-        _, specs, service = _context(environment, config_file, env_file, only)
+        specs, service = _context(environment, config_file, env_file, only, redactor)
         for spec in specs:
             service.promote(
                 spec.function_name, target, steps=_steps(steps), interval=interval
             )
 
-    _run(go)
+    _run(go, redactor)
 
 
 @cli.command(help="Move live back to the previous (or a named) Version.")
@@ -223,9 +229,11 @@ def promote(environment, config_file, env_file, only, target, steps, interval): 
 def demote(environment, config_file, env_file, only, target):
     """Demote the selected Functions."""
 
+    redactor = _Redactor()
+
     def go() -> None:
-        _, specs, service = _context(environment, config_file, env_file, only)
+        specs, service = _context(environment, config_file, env_file, only, redactor)
         for spec in specs:
             service.demote(spec.function_name, target)
 
-    _run(go)
+    _run(go, redactor)
