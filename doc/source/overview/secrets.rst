@@ -105,7 +105,9 @@ Commands
     lambwright secrets sync test --function hello --output .env.hello.recovered
 
 All take an Environment and ``--config`` (default ``lambwright.yml``). All but ``sync`` take
-``--function`` (repeatable); with none they act on the project scope and every Function.
+``--function`` (repeatable). ``--function`` selects Functions, and the project Secrets those
+Functions use are always included; with none, they act on the project scope and every
+Function.
 Exit codes: 2 for a configuration error, 1 for a failure.
 
 - ``create`` writes parameters that do not exist. It fails if one exists with a different
@@ -116,6 +118,13 @@ Exit codes: 2 for a configuration error, 1 for a failure.
 - ``show`` lists each Secret's scope, path and stored version. ``diff`` prints ``new``,
   ``changed`` or ``same``. Neither prints a value.
 - ``delete`` removes the parameters; a missing one is skipped.
+
+  .. warning::
+
+     ``secrets delete ENV --function NAME`` also deletes the shared project parameters
+     that Function uses, and other Functions may still use them. Run ``secrets diff`` or
+     ``show`` first to see the paths.
+
 - ``sync`` needs ``--function`` and ``--output``. It reads the live Version's environment
   and each pinned parameter version, and writes ``NAME=value`` lines to ``--output`` with
   mode 0600. Only the SSM-backed variables are written. An existing file is kept as
@@ -135,8 +144,12 @@ Env file for a key the configuration does not reference is not masked.
 IAM permissions
 ---------------
 
-- ``ssm:PutParameter`` and, on the KMS key, ``kms:Encrypt`` and ``kms:GenerateDataKey``
-  to write.
-- ``ssm:GetParameters`` and ``kms:Decrypt`` to read, ``sync`` and pin at Release.
-  ``show`` needs only parameter reads.
-- ``ssm:DeleteParameter`` to delete.
+Every read uses ``WithDecryption``, and every command reads before it acts (``create``,
+``update`` and ``delete`` read the existing value first), so every ``lambwright secrets``
+command, and the pinning in ``release``, needs ``ssm:GetParameters`` and ``kms:Decrypt``
+on the key. In addition:
+
+- ``create`` and ``update`` need ``ssm:PutParameter`` and, on the KMS key,
+  ``kms:Encrypt`` and ``kms:GenerateDataKey``.
+- ``delete`` needs ``ssm:DeleteParameter``.
+- ``show``, ``diff`` and ``sync`` need nothing more.

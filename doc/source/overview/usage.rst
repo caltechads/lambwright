@@ -152,7 +152,9 @@ secrets
     lambwright secrets sync test --function hello --output .env.hello.recovered
 
 Writes and inspects the Secrets in ``lambwright.yml``. ``create``, ``update``, ``show``,
-``diff`` and ``delete`` take an Environment, ``--config`` and ``--function`` (repeatable).
+``diff`` and ``delete`` take an Environment, ``--config`` and ``--function`` (repeatable;
+it selects Functions, and the project Secrets they use are always included, so
+``delete --function`` also deletes those shared parameters).
 ``sync`` takes ``--function`` and ``--output`` and writes a local ``NAME=value`` file
 (mode 0600) from the live Version's pinned parameters. Values are never printed. Exit 2 is
 a configuration error, exit 1 a failure. See :doc:`/overview/secrets`.
