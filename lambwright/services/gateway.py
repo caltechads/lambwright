@@ -86,7 +86,14 @@ class BotocraftGateway:
         return fn
 
     def _alias(self, function_name: str, alias: str):
-        found = self._aliases.get(function_name, alias)
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        try:
+            found = self._aliases.get(function_name, alias)
+        except ClientError as err:
+            if err.response.get("Error", {}).get("Code") != "ResourceNotFoundException":
+                raise
+            found = None
         if found is None:
             msg = f"alias {alias} does not exist on {function_name}"
             raise LookupError(msg)

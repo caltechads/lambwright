@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from lambwright.models.config import Config
 from lambwright.services.gateway import AliasState
 from lambwright.services.lookups import TerraformLookups
@@ -149,9 +151,24 @@ def test_sensitive_value_not_in_problems():
 
 
 def test_validation_error_does_not_echo_values():
-    # a secret substituted into an int field makes FunctionSpec validation fail
-    cfg = make(terraform=True, fn={"handler": "${terraform.tok}"})
-    lk, _ = lookups(cfg)
-    cfg.functions["a"].description = "${terraform.tok}"
-    probs = ValidateService(lk).check(cfg, "test", "1.0.0", terraform=True)
-    assert all("s3cr3t-value" not in p.message for p in probs)
+    from pydantic import ValidationError
+
+    from lambwright.models.config import FunctionSpec
+    from lambwright.services.validate_service import _locations
+
+    with pytest.raises(ValidationError) as caught:
+        FunctionSpec(
+            name="a",
+            function_name="app-test-a",
+            image="r/app:1",
+            command=["h"],
+            description="d",
+            memory="s3cr3t-value",  # type: ignore[arg-type]
+            timeout=30,
+            ephemeral_storage=512,
+            environment={},
+        )
+    assert "s3cr3t-value" in str(caught.value)  # pydantic does echo it
+    text = _locations(caught.value)
+    assert "memory" in text
+    assert "s3cr3t-value" not in text
