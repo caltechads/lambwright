@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import traceback
 from typing import TYPE_CHECKING
 
 import click
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 from .cli import cli
-from .utils import console, print_error
+from .utils import console, print_error, stderr_console
 
 #: Exit codes (cookiecutter ADR 0003): 0 ok, 1 failure, 2 bad config, 3 timeout, 4 conflict.
 EXIT_FAILURE, EXIT_CONFIG, EXIT_TIMEOUT, EXIT_CONFLICT = 1, 2, 3, 4
@@ -91,25 +92,34 @@ class _Redactor:
         self.mask = str
 
 
+def _verbose() -> bool:
+    """Say whether ``--verbose`` was given to the root command."""
+    ctx = click.get_current_context(silent=True)
+    return bool(ctx and ctx.find_root().obj and ctx.find_root().obj.get("verbose"))
+
+
 def _run(fn, redactor: _Redactor | None = None):
     """Turn lambwright errors into exit codes, masking sensitive Lookup values."""
-    mask = (redactor or _Redactor()).mask
+    red = redactor or _Redactor()
     try:
         return fn()
     except ConflictError as exc:
-        print_error(mask(str(exc)))
+        print_error(red.mask(str(exc)))
         raise SystemExit(EXIT_CONFLICT) from None
     except ReleaseTimeout as exc:
-        print_error(mask(str(exc)))
+        print_error(red.mask(str(exc)))
         raise SystemExit(EXIT_TIMEOUT) from None
     except ConfigurationError as exc:
-        print_error(mask(str(exc)))
+        print_error(red.mask(str(exc)))
         raise SystemExit(EXIT_CONFIG) from None
     except LambwrightError as exc:
-        print_error(mask(str(exc)))
+        print_error(red.mask(str(exc)))
         raise SystemExit(EXIT_FAILURE) from None
     except Exception as exc:  # waiter errors and AWS errors
-        print_error(mask(f"{type(exc).__name__}: {exc}"))
+        print_error(red.mask(f"{type(exc).__name__}: {exc}"))
+        if _verbose():
+            trace = "".join(traceback.format_exception(exc))
+            stderr_console.print(red.mask(trace), markup=False, highlight=False)
         raise SystemExit(EXIT_FAILURE) from None
 
 

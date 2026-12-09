@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import io
+import sys
 import traceback
 
 import pytest
 import yaml
+from rich.console import Console
 
 from lambwright.cli import plan as plan_cli
 from lambwright.cli import release as release_cli
 from lambwright.cli import validate as validate_cli
+from lambwright.cli import utils as cli_utils
 from lambwright.cli.cli import cli
 from lambwright.services.gateway import AliasState, LiveConfiguration
 from tests.fakes import FakeStateGateway
@@ -82,6 +86,8 @@ COMMANDS = {
     "status": ["status", "test"],
     "release": ["release", "test"],
     "release-preflight-fails": ["release", "test"],
+    "promote": ["promote", "test", "--version", "3"],
+    "demote": ["demote", "test"],
 }
 
 
@@ -103,25 +109,154 @@ def _write(tmp_path, place):
     return str(tmp_path / "lambwright.yml")
 
 
+@pytest.fixture
+def consoles(monkeypatch):
+    """Replace every rich console the CLI modules hold with in-memory ones."""
+    out, err = io.StringIO(), io.StringIO()
+    fakes = {
+        id(cli_utils.console): Console(file=out, width=200),
+        id(cli_utils.stderr_console): Console(file=err, width=200),
+    }
+    for name, module in list(sys.modules.items()):
+        if not name.startswith("lambwright.cli"):
+            continue
+        for attr in ("console", "stderr_console"):
+            current = getattr(module, attr, None)
+            if id(current) in fakes:
+                monkeypatch.setattr(module, attr, fakes[id(current)])
+    return out, err
+
+
+def _invoke(runner, tmp_path, monkeypatch, consoles, *, place, args, gateway, ecr):
+    state = FakeStateGateway({"token": {"value": SENTINEL, "sensitive": True}})
+    for module in (validate_cli, plan_cli, release_cli):
+        monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
+        monkeypatch.setattr(module, "BotocraftGateway", gateway, raising=False)
+        monkeypatch.setattr(module, "BotocraftEcrGateway", ecr, raising=False)
+    cfg = _write(tmp_path, place)
+    result = runner.invoke(cli, [*args, "--config", cfg])
+    seen = [result.output, result.stdout, result.stderr, repr(result.exception)]
+    seen.append(str(result.exception))
+    if result.exc_info:
+        seen.append("".join(traceback.format_exception(*result.exc_info)))
+    seen.extend(buf.getvalue() for buf in consoles)
+    return result, seen, consoles
+
+
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
 @pytest.mark.parametrize("command", sorted(COMMANDS))
 @pytest.mark.parametrize("place", sorted(PLACES))
 def test_sentinel_never_leaves_the_process(
-    runner, tmp_path, monkeypatch, place, command, verbose
+    runner, tmp_path, monkeypatch, consoles, place, command, verbose
 ):
-    state = FakeStateGateway({"token": {"value": SENTINEL, "sensitive": True}})
     FakeGateway.exists = command != "release-preflight-fails"
-    for module in (validate_cli, plan_cli, release_cli):
-        monkeypatch.setattr(module, "BotocraftStateGateway", lambda: state)
-        monkeypatch.setattr(module, "BotocraftGateway", FakeGateway, raising=False)
-        monkeypatch.setattr(module, "BotocraftEcrGateway", FakeEcr, raising=False)
-    cfg = _write(tmp_path, place)
     args = (["--verbose"] if verbose else []) + COMMANDS[command]
-    result = runner.invoke(cli, [*args, "--config", cfg])
-
-    seen = [result.output, result.stdout, result.stderr, str(result.exception)]
-    if result.exc_info:
-        seen.append("".join(traceback.format_exception(*result.exc_info)))
-    seen.append(repr(result.exception))
+    _, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place=place, args=args, gateway=FakeGateway, ecr=FakeEcr,
+    )  # fmt: skip
     for text in seen:
         assert SENTINEL not in text, (command, place, verbose, text)
+
+
+class ExplodingGateway(FakeGateway):
+    """Every write fails with a message that echoes the resolved image."""
+
+    def get_alias(self, name, alias):
+        msg = f"boom reg/app:{SENTINEL}"
+        raise RuntimeError(msg)
+
+
+class TagOkEcr(FakeEcr):
+    def tag_exists(self, image):
+        return True
+
+
+class ConflictGateway(FakeGateway):
+    def get_alias(self, name, alias):
+        return AliasState("2")
+
+    def update_code(self, name, image):
+        from lambwright.exc import ReleaseTimeout
+
+        msg = f"timed out on {image}"
+        raise ReleaseTimeout(msg)
+
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+@pytest.mark.parametrize(
+    "argv",
+    [["release", "test"], ["promote", "test", "--version", "3"], ["demote", "test"]],
+    ids=["release", "promote", "demote"],
+)
+def test_gateway_exception_text_is_masked(
+    runner, tmp_path, monkeypatch, consoles, argv, verbose
+):
+    args = (["--verbose"] if verbose else []) + argv
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=args, gateway=ExplodingGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert result.exit_code == 1
+    assert "RuntimeError" in consoles[1].getvalue()
+    for text in seen:
+        assert SENTINEL not in text
+
+
+def test_timeout_text_is_masked_with_its_exit_code(
+    runner, tmp_path, monkeypatch, consoles
+):
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=["release", "test"], gateway=ConflictGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert result.exit_code == 3  # noqa: PLR2004
+    assert "timed out on reg/app:" in consoles[1].getvalue()
+    assert all(SENTINEL not in text for text in seen)
+
+
+def test_verbose_prints_a_masked_traceback(runner, tmp_path, monkeypatch, consoles):
+    _, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=["--verbose", "release", "test"],
+        gateway=ExplodingGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    err = consoles[1].getvalue()
+    assert "Traceback" in err
+    assert "get_alias" in err
+    assert all(SENTINEL not in text for text in seen)
+
+
+def test_quiet_run_prints_no_traceback(runner, tmp_path, monkeypatch, consoles):
+    _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="image", args=["release", "test"],
+        gateway=ExplodingGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert "Traceback" not in consoles[1].getvalue()
+
+
+def test_non_sensitive_release_prints_progress_and_exits_zero(
+    runner, tmp_path, monkeypatch, consoles
+):
+    FakeGateway.exists = True
+    result, _, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="environment", args=["release", "test"], gateway=FakeGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert result.exit_code == 0
+    assert "update code -> reg/app:1.0.0" in consoles[0].getvalue()
+
+
+@pytest.mark.parametrize(
+    "argv", [["promote", "test", "--version", "3"], ["demote", "test"]]
+)
+def test_invalid_config_exits_2_naming_the_field(
+    runner, tmp_path, monkeypatch, consoles, argv
+):
+    result, _, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="validation-error", args=argv, gateway=FakeGateway, ecr=TagOkEcr,
+    )  # fmt: skip
+    assert result.exit_code == 2  # noqa: PLR2004
+    assert "functions.a.memory" in consoles[1].getvalue()
