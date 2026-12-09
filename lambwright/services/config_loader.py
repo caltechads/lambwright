@@ -149,8 +149,8 @@ def resolve(
     for name, fn in config.functions.items():
         if only and name not in only:
             continue
-        merged = fn.model_dump(exclude={"environments"})
-        override = fn.environments.get(environment)
+        merged = fn.model_dump(exclude={"per_environment_overrides"})
+        override = fn.per_environment_overrides.get(environment)
         if override:
             merged.update(override.model_dump(exclude_none=True))
         merged = _walk(merged, {**replacements.values(name), **env_values})

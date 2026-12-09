@@ -119,7 +119,7 @@ def test_resolve_fills_placeholders_and_overrides():
             "functions": {
                 "hello": {
                     "environment": {"E": "${environment}", "T": "${env.TOKEN}"},
-                    "environments": {"prod": {"memory": 512}},
+                    "per_environment_overrides": {"prod": {"memory": 512}},
                 }
             },
         }
