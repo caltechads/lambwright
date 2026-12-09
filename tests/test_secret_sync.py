@@ -385,3 +385,17 @@ def test_cli_sync_needs_no_declared_secrets(runner, tmp_path, live, errors):
     config = cfg(tmp_path)  # no ``secrets:`` section
     result = sync(runner, config, "--output", str(tmp_path / "o"))
     assert result.exit_code == 0, everything(result, errors)
+
+
+def test_cli_sync_works_without_the_env_file(runner, tmp_path, live, errors):
+    """Sync exists to rebuild a lost Env file, so it must not need one."""
+    config = cfg(
+        tmp_path,
+        secrets={"default_kms_key_arn": KMS, "DB_PASSWORD": "${env.DB_PW}"},
+        files={},
+    )
+    out = tmp_path / ".env.rebuilt"
+    result = sync(runner, config, "--output", str(out))
+    assert result.exit_code == 0, everything(result, errors)
+    assert out.read_text() == f"DB_PASSWORD={OLD}\n"
+

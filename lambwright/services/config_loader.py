@@ -227,8 +227,10 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
         environment: Environment name, a key of ``config.environments``.
         version: The project version; becomes the Image tag.
         env: Values for ``${env.X}``, from the Env files: each Function's own
-            layered values, and the Environment's alone for the Image (read
-            only when the Image uses ``${env.X}``).
+            layered values, and the Environment's alone for the Image.  A
+            Function's files are read only when its settings (with the
+            override for ``environment``) use ``${env.X}``, the Image's only
+            when the Image does; a Secret's ``${env.X}`` reads nothing here.
         lookups: Reads the statefile for ``${terraform.X}``; read only when a
             placeholder uses it.
 
@@ -241,7 +243,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     Raises:
         ConfigurationError: If the Environment or a Function is unknown, a
             placeholder has no value, the Image has no tag, or a ``secrets:``
-            section is unusable, or an Env file cannot be read.
+            section is unusable, or an Env file that is needed cannot be read.
 
     """
     if environment not in config.environments:
@@ -274,7 +276,9 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
         override = fn.per_environment_overrides.get(environment)
         if override:
             merged.update(override.model_dump(exclude_none=True))
-        env_values = _env_placeholders(env, name)
+        # Read the Env files only when the settings use them: a Secret's
+        # ``${env.X}`` is a value for ``secrets create``, never for this.
+        env_values = _env_placeholders(env, name) if "${env." in str(merged) else {}
         merged = _walk(merged, {**replacements.values(name), **env_values}, state)
         secrets = declarations.for_function(name)
         injected = {s.name: f"ssm:{s.path}" for s in secrets}

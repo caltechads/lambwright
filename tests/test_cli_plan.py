@@ -171,3 +171,21 @@ def test_status_missing_alias_exits_nonzero(runner, tmp_path, monkeypatch):
     finally:
         del Gw.get_alias
     assert result.exit_code == 1
+
+
+def test_plan_and_status_need_no_env_file_without_env_references(
+    runner, tmp_path, monkeypatch
+):
+    from lambwright.services.gateway import AliasState
+
+    patch(monkeypatch)
+    Gw.get_alias = lambda self, n, a: AliasState("3", {})
+    Gw.list_versions = lambda self, n: ["3"]
+    cfg = write(tmp_path, env_files=[".env.missing"])
+    try:
+        plan = runner.invoke(cli, ["plan", "test", "--config", cfg])
+        status = runner.invoke(cli, ["status", "test", "--config", cfg])
+    finally:
+        del Gw.get_alias, Gw.list_versions
+    assert plan.exit_code == 0, plan.output
+    assert status.exit_code == 0, status.output

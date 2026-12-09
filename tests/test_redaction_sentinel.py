@@ -563,14 +563,21 @@ class EnvExplodingParameters(FakeParameterGateway):
         raise ConfigurationError(msg)
 
 
-#: Commands that fail with an error echoing the Env file value.
+#: Commands that fail with an error echoing the Env file value, and where the
+#: config uses it.  ``release``, ``promote`` and ``status`` read the Env files
+#: only for ``${env.X}`` in the settings (a Secret's value is never read by
+#: them), so there the value is also a Function environment variable.
 EXPLODING = {
-    "release": (["release", "test"], EnvExplodingGateway, "old-token"),
-    "promote": (["promote", "test", "--version", "3"], EnvExplodingGateway, None),
-    "status": (["status", "test"], EnvExplodingGateway, None),
-    "secrets-create": (["secrets", "create", "test"], FakeGateway, None),
-    "secrets-update": (["secrets", "update", "test"], FakeGateway, "old-token"),
-}
+    "release": (["release", "test"], EnvExplodingGateway, "old-token", "environment"),
+    "promote": (
+        ["promote", "test", "--version", "3"], EnvExplodingGateway, None, "environment"
+    ),
+    "status": (["status", "test"], EnvExplodingGateway, None, "environment"),
+    "secrets-create": (["secrets", "create", "test"], FakeGateway, None, "secret-only"),
+    "secrets-update": (
+        ["secrets", "update", "test"], FakeGateway, "old-token", "secret-only"
+    ),
+}  # fmt: skip
 
 
 @pytest.mark.parametrize("masked", [True, False], ids=["masked", "control"])
@@ -586,14 +593,14 @@ def test_env_file_value_in_error_text_is_masked(  # noqa: PLR0913
         monkeypatch.setattr(
             env_files.FunctionEnvValues, "redact", lambda self, text: text
         )
-    argv, gateway, stored = EXPLODING[command]
+    argv, gateway, stored, place = EXPLODING[command]
     params = EnvExplodingParameters()
     if stored is not None:
         FakeParameterGateway.put(params, SECRET_PATH, stored, KMS)
     args = (["--verbose"] if verbose else []) + argv
     result, seen = _invoke_env(
         runner, tmp_path, monkeypatch, consoles,
-        place="secret-only", args=args, gateway=gateway, params=params,
+        place=place, args=args, gateway=gateway, params=params,
     )  # fmt: skip
     assert result.exit_code == 1, _everything(seen)
     if masked:

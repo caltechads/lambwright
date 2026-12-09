@@ -445,3 +445,101 @@ def test_show_marks_a_parameter_not_yet_written(runner, tmp_path, params, errors
     result = runner.invoke(cli, ["secrets", "show", "test", "--config", cfg])
     assert result.exit_code == 0, everything(result, errors)
     assert "missing" in errors[0].getvalue()
+
+
+# --- Env files are read only when their values are needed -------------------
+
+
+def secret_only_no_env_file(tmp_path):
+    """A Secret reads ``${env.DB_PW}``; nothing else does; no Env file exists."""
+    return write(
+        tmp_path,
+        secrets={"default_kms_key_arn": KMS, "DB_PASSWORD": "${env.DB_PW}"},
+        files={},
+    )
+
+
+def test_release_needs_no_env_file_when_only_secrets_reference_env(
+    runner, tmp_path, params, errors, lambda_fake
+):
+    params.put("/app/test/DB_PASSWORD", VALUE, KMS)
+    cfg = secret_only_no_env_file(tmp_path)
+    result = runner.invoke(cli, ["release", "test", "--config", cfg])
+    assert result.exit_code == 0, everything(result, errors)
+    assert lambda_fake.instances[0].environments["app-test-a"] == {
+        "DB_PASSWORD": "ssm:/app/test/DB_PASSWORD:1"
+    }
+
+
+@pytest.mark.parametrize(
+    "args", [["demote", "test"], ["promote", "test", "--version", "1"]]
+)
+def test_promote_and_demote_need_no_env_file(
+    runner, tmp_path, params, errors, lambda_fake, args
+):
+    cfg = secret_only_no_env_file(tmp_path)
+    result = runner.invoke(cli, [*args, "--config", cfg])
+    assert result.exit_code == 0, everything(result, errors)
+
+
+@pytest.mark.parametrize("action", ["show", "delete"])
+def test_show_and_delete_need_no_env_file(runner, tmp_path, params, errors, action):
+    params.put("/app/test/DB_PASSWORD", VALUE, KMS)
+    cfg = secret_only_no_env_file(tmp_path)
+    result = runner.invoke(cli, ["secrets", action, "test", "--config", cfg])
+    assert result.exit_code == 0, everything(result, errors)
+
+
+@pytest.mark.parametrize("action", ["create", "update", "diff"])
+def test_value_commands_exit_2_naming_a_missing_env_file(
+    runner, tmp_path, params, errors, action
+):
+    params.put("/app/test/DB_PASSWORD", VALUE, KMS)
+    cfg = secret_only_no_env_file(tmp_path)
+    result = runner.invoke(cli, ["secrets", action, "test", "--config", cfg])
+    assert result.exit_code == 2  # noqa: PLR2004
+    assert "cannot read Env file" in errors[1].getvalue()
+    assert ".env.test" in errors[1].getvalue()
+    assert params.puts == [("/app/test/DB_PASSWORD", KMS)]
+
+
+def test_release_still_needs_the_env_file_for_env_in_settings(
+    runner, tmp_path, params, errors, lambda_fake
+):
+    cfg = write(
+        tmp_path, functions={"a": {"environment": {"WHO": "${env.WHO}"}}}, files={}
+    )
+    result = runner.invoke(cli, ["release", "test", "--config", cfg])
+    assert result.exit_code == 2  # noqa: PLR2004
+    assert "cannot read Env file" in errors[1].getvalue()
+    assert ".env.test" in errors[1].getvalue()
+
+
+def test_release_reads_only_the_files_of_functions_that_use_env(
+    runner, tmp_path, params, errors, lambda_fake
+):
+    cfg = write(
+        tmp_path,
+        functions={
+            "a": {"environment": {"WHO": "${env.WHO}"}},
+            "b": {"env_files": [".env.b-missing"]},
+        },
+        files={".env.test": "WHO=x\n"},
+    )
+    result = runner.invoke(cli, ["release", "test", "--config", cfg])
+    assert result.exit_code == 0, everything(result, errors)
+
+
+def test_validate_reports_a_missing_env_file_only_when_values_are_needed(
+    runner, tmp_path, errors
+):
+    cfg = secret_only_no_env_file(tmp_path)
+    ok = runner.invoke(cli, ["validate", "test", "--config", cfg])
+    assert ok.exit_code == 0, ok.output
+    cfg = write(
+        tmp_path, functions={"a": {"environment": {"WHO": "${env.WHO}"}}}, files={}
+    )
+    bad = runner.invoke(cli, ["validate", "test", "--config", cfg])
+    assert bad.exit_code == 2  # noqa: PLR2004
+    assert ".env.test" in bad.output
+
