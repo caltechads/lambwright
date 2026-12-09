@@ -367,8 +367,9 @@ class SecretService:
         (``NAME`` is the environment variable); other variables are skipped.
         A value with a line break is refused, since it would corrupt the file.
         Everything is read before the file system is touched.  An existing
-        ``output`` is renamed to ``<output>.bak`` (replacing an older one),
-        and the new file is created with mode 0600 from the start.
+        ``output`` is renamed to ``<output>.bak`` (replacing an older one)
+        and made 0600, unless it is a symbolic link, whose target is left
+        alone; the new file is created with mode 0600 from the start.
 
         Args:
             environment_values: A Function's live environment variables.
@@ -390,7 +391,8 @@ class SecretService:
         if output.exists() or output.is_symlink():
             backup = output.with_name(output.name + ".bak")
             output.replace(backup)
-            backup.chmod(0o600)
+            if not backup.is_symlink():  # chmod would change the link's target
+                backup.chmod(0o600)
         fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
         with os.fdopen(fd, "w") as handle:
             handle.writelines(f"{name}={found[name]}\n" for name in names)

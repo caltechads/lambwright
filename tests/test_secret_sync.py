@@ -399,3 +399,32 @@ def test_cli_sync_works_without_the_env_file(runner, tmp_path, live, errors):
     assert result.exit_code == 0, everything(result, errors)
     assert out.read_text() == f"DB_PASSWORD={OLD}\n"
 
+
+def test_cli_sync_refuses_when_the_backup_is_a_listed_env_file(
+    runner, tmp_path, live, errors
+):
+    config = cfg(
+        tmp_path,
+        env_files=[".env.test", "local.env.bak"],
+        files={".env.test": "", "local.env.bak": "KEEP=1\n"},
+    )
+    out = tmp_path / "local.env"
+    out.write_text("PREVIOUS=1\n")
+    result = sync(runner, config, "--output", str(out))
+    assert result.exit_code == 2
+    assert "local.env.bak" in everything(result, errors)
+    assert (tmp_path / "local.env.bak").read_text() == "KEEP=1\n"
+    assert out.read_text() == "PREVIOUS=1\n"
+
+
+def test_sync_never_changes_the_mode_of_a_symlinked_outputs_target(tmp_path):
+    target = tmp_path / "target.env"
+    target.write_text("PREVIOUS=1\n")
+    target.chmod(0o644)
+    out = tmp_path / "local.env"
+    out.symlink_to(target)
+    SecretService(versions()).sync({"K": f"ssm:{PATH}:1"}, out)
+    assert mode(target) == 0o644
+    assert (tmp_path / "local.env.bak").is_symlink()
+    assert mode(out) == 0o600
+    assert out.read_text() == f"K={OLD}\n"

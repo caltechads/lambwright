@@ -317,9 +317,11 @@ def delete(environment, config_file, only):
 
 def _refuse_env_file(resolved: _Resolved, function: str, output: Path) -> None:
     """
-    Refuse an output path that is one of the Function's Env files.
+    Refuse an output path whose file or backup is one of the Function's Env files.
 
-    Only paths are compared; no Env file is read.
+    Sync renames an existing ``output`` to ``<output>.bak``, so a listed
+    ``<output>.bak`` would be overwritten too.  Only paths are compared; no Env
+    file is read.
 
     Args:
         resolved: The resolved file.
@@ -327,14 +329,18 @@ def _refuse_env_file(resolved: _Resolved, function: str, output: Path) -> None:
         output: Where sync would write.
 
     Raises:
-        ConfigurationError: If ``output`` is a listed Env file; names the path.
+        ConfigurationError: If ``output`` or ``<output>.bak`` is a listed Env
+            file; names the path.
 
     """
-    target = output.resolve()
-    listed = resolved.env.paths(None) + resolved.env.paths(function)
-    if any(path.resolve() == target for path in listed):
-        msg = f"output {output} is a listed Env file; choose another path"
-        raise ConfigurationError(msg)
+    listed = {
+        path.resolve()
+        for path in resolved.env.paths(None) + resolved.env.paths(function)
+    }
+    for target in (output, Path(f"{output}.bak")):
+        if target.resolve() in listed:
+            msg = f"{target} is a listed Env file; choose another output path"
+            raise ConfigurationError(msg)
 
 
 @secrets.command(
