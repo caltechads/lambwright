@@ -242,8 +242,9 @@ class ValidateService:
                 config,
                 environment,
                 version,
-                env_file,
-                lookups,
+                lookups=lookups,
+                # transitional: removed in Task 7
+                env_file=env_file,
             )
         except ConfigurationError as exc:
             text = recording.redact(str(exc)) if recording else str(exc)

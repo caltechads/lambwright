@@ -308,7 +308,8 @@ class FunctionSpec(BaseModel):
         Return the fields that make up the Function's configuration.
 
         Returns:
-            Configuration values, without the image.
+            Configuration values, without the image or the Secrets (those are
+            not Lambda configuration).
 
         """
-        return self.model_dump(exclude={"name", "function_name", "image"})
+        return self.model_dump(exclude={"name", "function_name", "image", "secrets"})

@@ -127,9 +127,10 @@ def _build_specs(
             config,
             environment,
             _project_version(path.resolve().parent),
-            _parse_env_file(Path(env_file) if env_file else None),
-            recording,
+            lookups=recording,
             only=list(only) or None,
+            # transitional: removed in Task 7
+            env_file=_parse_env_file(Path(env_file) if env_file else None),
         )
     except ValidationError as exc:
         msg = f"invalid function: {validation_locations(exc)}"

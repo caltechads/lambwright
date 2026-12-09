@@ -14,6 +14,7 @@ from lambwright.services.replacements import ReplacementValues
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from lambwright.services.env_files import EnvValues
     from lambwright.services.lookups import LookupReader, Lookups
 
 #: ``${name}`` or ``${env.NAME}``.
@@ -82,7 +83,7 @@ class _LazyState:
 def _replace(
     text: str,
     values: dict[str, str],
-    state: _LazyState | None = None,
+    state: LookupReader | None = None,
 ) -> str:
     """
     Fill ``${...}`` placeholders in one string.
@@ -129,7 +130,7 @@ def _replace(
     return _PLACEHOLDER.sub(fill, text)
 
 
-def _walk(node: Any, values: dict[str, str], state: _LazyState | None = None) -> Any:
+def _walk(node: Any, values: dict[str, str], state: LookupReader | None = None) -> Any:
     """
     Fill placeholders in every string under ``node``.
 
@@ -193,14 +194,15 @@ def load_config(path: Path) -> Config:
         raise ConfigurationError(msg) from exc
 
 
-def resolve(  # noqa: PLR0913  (config, Environment, version and two value sources)
+def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     config: Config,
     environment: str,
     version: str,
-    env_file: dict[str, str] | None = None,
+    env: EnvValues | None = None,
     lookups: Lookups | None = None,
     *,
     only: list[str] | None = None,
+    env_file: dict[str, str] | None = None,  # transitional: removed in Task 7
 ) -> list[FunctionSpec]:
     """
     Build the ``FunctionSpec`` of each Function for one Environment.
@@ -209,19 +211,25 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and two value sourc
         config: The loaded file.
         environment: Environment name, a key of ``config.environments``.
         version: The project version; becomes the Image tag.
-        env_file: Values for ``${env.X}``.
+        env: Values for ``${env.X}``, from the Env files.
         lookups: Reads the statefile for ``${terraform.X}``; read only when a
             placeholder uses it.
         only: Restrict to these Function names.
+        env_file: Transitional plain mapping for ``${env.X}``; not with ``env``.
 
     Returns:
         One spec per Function, in file order.
 
     Raises:
         ConfigurationError: If the Environment or a Function is unknown, a
-            placeholder has no value, or the Image has no tag.
+            placeholder has no value, the Image has no tag, or a ``secrets:``
+            section is unusable.
+        ValueError: If both ``env`` and ``env_file`` are given.
 
     """
+    if env is not None and env_file is not None:
+        msg = "give env or env_file, not both"
+        raise ValueError(msg)
     if environment not in config.environments:
         msg = f"unknown environment {environment!r}; have {sorted(config.environments)}"
         raise ConfigurationError(msg)
@@ -230,22 +238,32 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and two value sourc
         msg = f"unknown function(s): {sorted(unknown)}"
         raise ConfigurationError(msg)
     replacements = ReplacementValues(config.project, environment, version)
-    env_values = {f"env.{k}": v for k, v in (env_file or {}).items()}
+    source = env.values if env is not None else (env_file or {})
+    env_values = {f"env.{k}": v for k, v in source.items()}
     state = _LazyState(config, lookups, replacements.values())
     image = _replace(config.image, {**replacements.values(), **env_values}, state)
     tail = image.rsplit("/", 1)[-1]
     if ":" not in tail or tail.endswith((":", ":latest")):
         msg = f"image {state.redact(image)!r} must have a tag that is not latest"
         raise ConfigurationError(msg)
+    from lambwright.services.secret_declarations import (  # noqa: PLC0415
+        SecretDeclarations,
+    )
+
+    declarations = SecretDeclarations(config, environment, state)
     specs = []
     for name, fn in config.functions.items():
         if only and name not in only:
             continue
-        merged = fn.model_dump(exclude={"per_environment_overrides"})
+        merged = fn.model_dump(
+            exclude={"per_environment_overrides", "secrets", "env_files"}
+        )
         override = fn.per_environment_overrides.get(environment)
         if override:
             merged.update(override.model_dump(exclude_none=True))
         merged = _walk(merged, {**replacements.values(name), **env_values}, state)
+        secrets = declarations.for_function(name)
+        injected = {s.name: f"ssm:{s.path}" for s in secrets}
         specs.append(
             FunctionSpec(
                 name=name,
@@ -258,7 +276,8 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and two value sourc
                 memory=merged["memory"],
                 timeout=merged["timeout"],
                 ephemeral_storage=merged["ephemeral_storage"],
-                environment=merged["environment"],
+                environment={**merged["environment"], **injected},
+                secrets=secrets,
             )
         )
     return specs

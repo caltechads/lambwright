@@ -151,7 +151,7 @@ def test_redact_leaves_escaped_forms_of_non_sensitive_values():
     assert v.redact(rendered) == rendered
 
 
-def test_recording_and_terraform_lookups_satisfy_the_protocol():
+def test_recording_and_terraform_lookups_satisfy_the_protocol() -> None:
     cfg = TerraformConfig(statefile="s3://bkt/tf.tfstate", lookups={})
     real = TerraformLookups(cfg, FakeStateGateway({}))
     # mypy checks these assignments; at runtime they just have to work.

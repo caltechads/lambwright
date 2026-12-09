@@ -198,13 +198,13 @@ def test_resolve_fills_placeholders_and_overrides():
             },
         }
     )
-    (t,) = resolve(cfg, "test", "1.2.3", {"TOKEN": "s"})
+    (t,) = resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"})
     assert t.image == "r/p:1.2.3"
     assert t.environment == {"E": "test", "T": "s"}
     assert t.command == ["p.functions.hello.handler"]
     with pytest.raises(ConfigurationError):  # prod has no TOKEN in the Env file
         resolve(cfg, "prod", "1.2.3")
-    (p,) = resolve(cfg, "prod", "1.2.3", {"TOKEN": "s"})
+    (p,) = resolve(cfg, "prod", "1.2.3", env_file={"TOKEN": "s"})
     assert p.memory == 512 and t.memory == 256
     with pytest.raises(ConfigurationError):
-        resolve(cfg, "test", "1.2.3", {"TOKEN": "s"}, only=["nope"])
+        resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"}, only=["nope"])
