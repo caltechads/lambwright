@@ -14,7 +14,7 @@ from lambwright.services.lookups import TerraformLookups
 from lambwright.services.validate_service import ValidateService
 
 from .cli import cli
-from .release import (
+from .options import (
     EXIT_CONFIG,
     _parse_env_file,
     _project_version,

@@ -4,20 +4,15 @@ from __future__ import annotations
 
 import json
 from dataclasses import asdict
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import click
-from pydantic import ValidationError
 
-from lambwright.exc import ConfigurationError
-from lambwright.services.config_loader import load_config, resolve
 from lambwright.services.gateway import (
     BotocraftEcrGateway,
     BotocraftGateway,
     BotocraftStateGateway,
 )
-from lambwright.services.lookups import TerraformLookups
 from lambwright.services.plan_service import PlanResult, PlanService
 from lambwright.services.preflight import (
     ImageTagExists,
@@ -26,27 +21,13 @@ from lambwright.services.preflight import (
     ShellExists,
 )
 from lambwright.services.status_service import StatusService
-from lambwright.services.validate_service import (
-    RecordingLookups,
-    validation_locations,
-)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable
 
-    from lambwright.models.config import EnvironmentSpec, FunctionSpec
-    from lambwright.services.gateway import StateGateway
 
 from .cli import cli
-from .release import (
-    EXIT_CONFIG,
-    _apply,
-    _common,
-    _parse_env_file,
-    _project_version,
-    _Redactor,
-    _run,
-)
+from .options import EXIT_CONFIG, _apply, _build_specs, _common, _Redactor, _run
 
 
 def _print(result: PlanResult) -> None:
@@ -88,56 +69,6 @@ def _mask_strings(data: Any, mask: Callable[[str], str]) -> Any:
     if isinstance(data, list | tuple):
         return [_mask_strings(item, mask) for item in data]
     return data
-
-
-def _build_specs(
-    environment: str,
-    config_file: str,
-    env_file: str | None,
-    only: Sequence[str],
-    state_gateway: StateGateway,
-) -> tuple[list[FunctionSpec], EnvironmentSpec, Callable[[str], str]]:
-    """
-    Resolve the Functions for an Environment, redacting sensitive Lookup values.
-
-    Args:
-        environment: The Environment name.
-        config_file: Path to the configuration file.
-        env_file: Optional env file path.
-        only: Function names to limit to; empty for all.
-        state_gateway: Reads the Terraform statefile.
-
-    Returns:
-        The specs, the Environment, and a function masking sensitive text.
-
-    Raises:
-        ConfigurationError: If resolution fails; the message is redacted.
-
-    """
-    path = Path(config_file)
-    config = load_config(path)
-    recording = (
-        RecordingLookups(TerraformLookups(config.terraform, state_gateway))
-        if config.terraform
-        else None
-    )
-    redact = recording.redact if recording else str
-    try:
-        specs = resolve(
-            config,
-            environment,
-            _project_version(path.resolve().parent),
-            lookups=recording,
-            only=list(only) or None,
-            # transitional: removed in Task 7
-            env_file=_parse_env_file(Path(env_file) if env_file else None),
-        )
-    except ValidationError as exc:
-        msg = f"invalid function: {validation_locations(exc)}"
-        raise ConfigurationError(msg) from None
-    except ConfigurationError as exc:
-        raise ConfigurationError(redact(str(exc))) from None
-    return specs, config.environments[environment], redact
 
 
 @cli.command(help="Show what release would change; change nothing.")
