@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from lambwright.exc import ConfigurationError
@@ -70,8 +70,8 @@ class Output:
 
     """
 
-    #: The decoded JSON value.
-    value: object
+    #: The decoded JSON value; kept out of ``repr`` because it may be sensitive.
+    value: object = field(repr=False)
     #: Whether Terraform marked it sensitive.
     sensitive: bool
 
@@ -108,7 +108,7 @@ class LookupValues:
     #: ``NAME`` mapped to the output name.
     declared: Mapping[str, str]
     #: Declared outputs present in the state.
-    outputs: Mapping[str, Output]
+    outputs: Mapping[str, Output] = field(repr=False)
 
     def get(self, name: str) -> str:
         """

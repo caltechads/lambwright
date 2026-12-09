@@ -93,3 +93,21 @@ def test_load_makes_one_gateway_call():
     v, gw = lookups({"o": {"value": "x", "sensitive": False}}, {"A": "o"})
     v.get("A")
     assert gw.calls == [("bkt", "prod/tf.tfstate", None, None)]
+
+
+@pytest.mark.parametrize("url", ["s3://bkt", "s3://bkt/"])
+def test_location_rejects_url_without_key(url):
+    with pytest.raises(ConfigurationError):
+        statefile_location(url, REPL)
+
+
+def test_repr_never_shows_sensitive_value():
+    v, _ = lookups({"o": {"value": "SENTINEL-9f3", "sensitive": True}}, {"A": "o"})
+    assert "SENTINEL-9f3" not in repr(v)
+    assert "SENTINEL-9f3" not in repr(v.outputs["o"])
+
+
+def test_redact_masks_sensitive_numeric_output():
+    v, _ = lookups({"o": {"value": 12345, "sensitive": True}}, {"A": "o"})
+    assert v.get("A") == "12345"
+    assert v.redact("port=12345") == "port=***"
