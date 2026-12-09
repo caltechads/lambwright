@@ -22,7 +22,10 @@ lambwright owns.
 Names
 ^^^^^
 
-The project, Function and Environment names together must keep
+The project name is at most 20 characters: lowercase letters and digits in
+hyphen-separated words (``my-app``). It is the one name that is hard to change, so it
+is capped to leave a Function name at least 36 characters with a 6-character
+Environment name. The project, Function and Environment names together must keep
 ``<project>-<function>-<environment>`` at most 64 characters and use only letters,
 digits, hyphens and underscores, because that is the Lambda function name and AWS Lambda
 accepts nothing else. No part may be empty. Lambwright stops with exit 2 before any AWS

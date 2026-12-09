@@ -9,7 +9,10 @@ from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.services.config_loader import resolve
-from lambwright.services.function_names import check_function_name
+from lambwright.services.function_names import (
+    check_function_name,
+    check_project_name,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -233,7 +236,7 @@ class ValidateService:
 
         """
         if environment in config.environments:
-            names = [
+            names = check_project_name(config.project) + [
                 text
                 for fn in config.functions
                 for text in check_function_name(config.project, fn, environment)

@@ -12,6 +12,8 @@ Enhancements
 - Reject a Function whose Lambda function name is longer than 64 characters or has
   characters AWS Lambda does not accept (only letters, digits, hyphens and underscores),
   or whose project, function or environment name is empty; ``validate`` reports every one.
+- Reject a ``project`` longer than 20 characters or not lowercase letters and digits in
+  hyphen-separated words; the error for an over-long function name shows the arithmetic.
 - Document that the ECR repository should use immutable image tags, because a Release
   names an Image by its tag. Lambwright does not check tag mutability.
 - Add a ``terraform:`` block to ``lambwright.yml`` that names one statefile

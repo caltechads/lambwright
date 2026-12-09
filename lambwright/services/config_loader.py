@@ -9,7 +9,10 @@ import yaml
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, FunctionSpec
-from lambwright.services.function_names import require_function_name
+from lambwright.services.function_names import (
+    require_function_name,
+    require_project_name,
+)
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
@@ -256,6 +259,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     if unknown:
         msg = f"unknown function(s): {sorted(unknown)}"
         raise ConfigurationError(msg)
+    require_project_name(config.project)
     for name in config.functions:
         if not only or name in only:
             require_function_name(config.project, name, environment)

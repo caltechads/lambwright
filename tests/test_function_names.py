@@ -16,6 +16,7 @@ from lambwright.models.config import Config
 from lambwright.services.config_loader import resolve
 from lambwright.services.function_names import (
     check_function_name,
+    check_project_name,
     require_function_name,
 )
 from lambwright.services.validate_service import ValidateService
@@ -67,7 +68,7 @@ def test_each_distinct_illegal_character_listed_once_in_order():
 def test_length_and_characters_reported_together():
     problems = check_function_name("p", "a.b" + "f" * 70, "t")
     assert len(problems) == 2  # noqa: PLR2004
-    assert any("characters; AWS Lambda allows at most 64" in p for p in problems)
+    assert any("AWS Lambda allows at most 64" in p for p in problems)
     assert any("'.'" in p for p in problems)
 
 
@@ -157,3 +158,31 @@ def test_cli_plan_exits_2_before_any_aws_call(runner, tmp_path, monkeypatch):
     )
     assert result.exit_code == 2  # noqa: PLR2004
     assert "at most 64" in result.output + buf.getvalue()
+
+
+def test_project_name_of_20_characters_passes():
+    assert check_project_name("a" * 20) == []
+    assert check_project_name("my-app2") == []
+
+
+def test_project_name_of_21_characters_fails_with_limit():
+    (problem,) = check_project_name("a" * 21)
+    assert "21" in problem
+    assert "20" in problem
+
+
+@pytest.mark.parametrize("name", ["My-app", "my_app", "-app", "app-", "a--b", "", "a b"])
+def test_project_name_rules(name):
+    assert check_project_name(name)
+
+
+def test_function_length_message_shows_the_arithmetic():
+    (problem,) = check_function_name("proj", "f" * 60, "prod")
+    assert "project 4 + function 60 + environment 4 + 2 hyphens" in problem
+    assert "by at least 6" in problem
+
+
+def test_resolve_rejects_a_bad_project_name_before_any_lookup():
+    cfg = make(["api"], project="x" * 21)
+    with pytest.raises(ConfigurationError, match="at most 20"):
+        resolve(cfg, "test", "1.0.0", Exploding(), Exploding())

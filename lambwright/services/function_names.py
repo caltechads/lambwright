@@ -12,6 +12,14 @@ from lambwright.exc import ConfigurationError
 # https://docs.aws.amazon.com/lambda/latest/api/API_CreateFunction.html
 #: The longest function name AWS Lambda accepts.
 MAX_FUNCTION_NAME_LENGTH = 64
+#: The longest project name lambwright accepts. The project is the one name
+#: that is hard to change later (it prefixes every Function and Secret), so it is
+#: capped to guarantee the function name at least
+#: ``64 - 2 - 20 - 6 = 36`` characters with a 6-character environment name.
+#: Keep in step with the cookiecutter template's ``pre_gen_project`` hook.
+MAX_PROJECT_NAME_LENGTH = 20
+#: A project name: lowercase letters and digits in hyphen-separated runs.
+_PROJECT_NAME = re.compile(r"[a-z0-9]+(-[a-z0-9]+)*")
 #: One character AWS Lambda accepts in a function name.
 _ALLOWED = re.compile(r"[a-zA-Z0-9_-]")
 #: How the allowed set is described in messages.
@@ -36,6 +44,47 @@ def _illegal(text: str) -> list[str]:
     return list(seen)
 
 
+def check_project_name(project: str) -> list[str]:
+    """
+    Find what makes ``project`` unusable as the project name.
+
+    Args:
+        project: The ``project`` value of the config.
+
+    Returns:
+        One human-readable problem per fault; empty when the name is fine.
+
+    """
+    problems = []
+    if len(project) > MAX_PROJECT_NAME_LENGTH:
+        problems.append(
+            f"project {project!r} is {len(project)} characters; at most "
+            f"{MAX_PROJECT_NAME_LENGTH} are allowed"
+        )
+    if not _PROJECT_NAME.fullmatch(project):
+        problems.append(
+            f"project {project!r} must be lowercase letters and digits in "
+            "hyphen-separated words (for example 'my-app')"
+        )
+    return problems
+
+
+def require_project_name(project: str) -> None:
+    """
+    Raise if ``project`` is not an acceptable project name.
+
+    Args:
+        project: The ``project`` value of the config.
+
+    Raises:
+        ConfigurationError: With every problem, joined by ``; ``.
+
+    """
+    problems = check_project_name(project)
+    if problems:
+        raise ConfigurationError("; ".join(problems))
+
+
 def check_function_name(project: str, function: str, environment: str) -> list[str]:
     """
     Find what AWS Lambda would reject in ``<project>-<function>-<environment>``.
@@ -58,9 +107,11 @@ def check_function_name(project: str, function: str, environment: str) -> list[s
             problems.append(f"{where}: the {label} name is empty")
     if len(name) > MAX_FUNCTION_NAME_LENGTH:
         problems.append(
-            f"{where}: {name!r} is {len(name)} characters; AWS Lambda allows at most "
-            f"{MAX_FUNCTION_NAME_LENGTH}: shorten the project, function or "
-            "environment name"
+            f"{where}: {name!r} is {len(name)} characters "
+            f"(project {len(project)} + function {len(function)} + environment "
+            f"{len(environment)} + 2 hyphens); AWS Lambda allows at most "
+            f"{MAX_FUNCTION_NAME_LENGTH}, so shorten it by at least "
+            f"{len(name) - MAX_FUNCTION_NAME_LENGTH}"
         )
     for label, part in parts.items():
         bad = _illegal(part)
