@@ -222,3 +222,25 @@ def test_environment_changes_show_key_and_kind_only():
         "environment.C": "added",
     }
     assert "sentinel" not in repr(result.changes)
+
+
+def test_unpinned_ssm_reference_equals_its_live_pin():
+    spec = SPEC.model_copy(update={"environment": {"A": "1", "S": "ssm:/p"}})
+    gw = ReadOnlyGateway(live(environment={"A": "1", "S": "ssm:/p:3"}))
+    assert service(gw).plan([spec]).changes == []
+
+
+@pytest.mark.parametrize(
+    ("new", "old"),
+    [
+        ({"S": "ssm:/p"}, {"S": "ssm:/other:3"}),
+        ({"S": "ssm:/p"}, {"S": "plain"}),
+        ({"S": "ssm:/p:4"}, {"S": "ssm:/p:3"}),
+        ({"S": "x"}, {"S": "y"}),
+    ],
+)
+def test_other_environment_differences_are_still_changes(new, old):
+    spec = SPEC.model_copy(update={"environment": new})
+    gw = ReadOnlyGateway(live(environment=old))
+    kinds = {c.field: c.kind for c in service(gw).plan([spec]).changes}
+    assert kinds == {"environment.S": "changed"}

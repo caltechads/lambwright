@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from lambwright.services.secret_pinner import SSM_REFERENCE
 from lambwright.services.validate_service import Problem
 
 if TYPE_CHECKING:
@@ -16,6 +17,34 @@ if TYPE_CHECKING:
 
 #: Shown for an environment variable that is absent on one side.
 UNSET = "<unset>"
+
+
+def _same_value(new: str | None, old: str | None) -> bool:
+    """
+    Say whether a variable Release would send equals the live one.
+
+    Release pins an ``ssm:<path>`` reference to ``ssm:<path>:<n>`` before it
+    writes, so an unpinned reference equals any live pin of the same path.
+
+    Args:
+        new: The value in the spec, or ``None`` if absent.
+        old: The live value, or ``None`` if absent.
+
+    Returns:
+        ``True`` if Release would leave the variable as it is.
+
+    """
+    if new == old:
+        return True
+    spec = SSM_REFERENCE.match(new or "")
+    live = SSM_REFERENCE.match(old or "")
+    return bool(
+        spec
+        and live
+        and spec["ver"] is None
+        and live["ver"] is not None
+        and spec["path"] == live["path"]
+    )
 
 
 @dataclass(frozen=True)
@@ -165,6 +194,9 @@ class PlanService:
         """
         Compare environment variables by key only; values are never reported.
 
+        An unpinned ``ssm:<path>`` in the spec equals a live ``ssm:<path>:<n>``,
+        since Release pins it; the plan does not read the current version.
+
         Args:
             spec: What Release would send.
             live: What is configured now.
@@ -176,7 +208,7 @@ class PlanService:
         changes = []
         for key in sorted(live.environment.keys() | spec.environment.keys()):
             old, new = live.environment.get(key), spec.environment.get(key)
-            if old == new:
+            if _same_value(new, old):
                 continue
             kind = "added" if old is None else "removed" if new is None else "changed"
             changes.append(
