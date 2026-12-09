@@ -58,6 +58,9 @@ class LambdaGateway(Protocol):
     def list_function_names(self, prefix: str) -> list[str]:
         """Return the names of Functions whose name starts with ``prefix``."""
 
+    def update_status(self, function_name: str) -> str:
+        """Return ``LastUpdateStatus`` of ``$LATEST``; empty if Lambda reports none."""
+
 
 class BotocraftGateway:
     """
@@ -239,6 +242,60 @@ class BotocraftGateway:
             for fn in self._fns.list()
             if fn.FunctionName and fn.FunctionName.startswith(prefix)
         )
+
+    def update_status(self, function_name: str) -> str:
+        """Return ``LastUpdateStatus`` of ``$LATEST``; empty if Lambda reports none."""
+        return str(self._fn(function_name).LastUpdateStatus or "")
+
+
+class EcrGateway(Protocol):
+    """What Preflight needs from ECR."""
+
+    def tag_exists(self, image: str) -> bool:
+        """Say whether an Image ``repository:tag`` exists."""
+
+
+class BotocraftEcrGateway:
+    """
+    ``EcrGateway`` over botocraft's ``ECRImage``.
+
+    Needs the IAM action ``ecr:BatchGetImage`` (botocraft reads images with
+    ``batch_get_image``), not ``ecr:DescribeImages``.
+
+    Args:
+        profile: AWS profile.
+        region: AWS region.
+
+    """
+
+    def __init__(self, profile: str, region: str) -> None:
+        """Bind botocraft's ECR manager to a session for the Environment."""
+        import boto3  # noqa: PLC0415
+        from botocraft.services.ecr import ECRImage  # noqa: PLC0415
+
+        session = boto3.Session(profile_name=profile, region_name=region)
+        self._images = ECRImage.objects.using(session)
+
+    def tag_exists(self, image: str) -> bool:
+        """
+        Say whether the tag exists in ECR.
+
+        Args:
+            image: ``repository:tag``, optionally prefixed by the registry host.
+
+        Returns:
+            ``True`` if the tag resolves to an Image; ``False`` if ECR reports it
+            missing.
+
+        """
+        from botocraft.services.ecr import ImageIdentifier  # noqa: PLC0415
+
+        repository, _, tag = image.rpartition(":")
+        head, sep, rest = repository.partition("/")
+        if sep and "." in head:  # a registry host such as 123.dkr.ecr.<region>...
+            repository = rest
+        found = self._images.get(repository, ImageIdentifier(imageTag=tag))
+        return found is not None
 
 
 class StateGateway(Protocol):

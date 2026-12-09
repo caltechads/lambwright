@@ -14,8 +14,18 @@ from lambwright.exc import (
     ReleaseTimeout,
 )
 from lambwright.services.config_loader import load_config, resolve
-from lambwright.services.gateway import BotocraftGateway, BotocraftStateGateway
+from lambwright.services.gateway import (
+    BotocraftEcrGateway,
+    BotocraftGateway,
+    BotocraftStateGateway,
+)
 from lambwright.services.lookups import TerraformLookups
+from lambwright.services.preflight import (
+    ImageTagExists,
+    NoReleaseInProgress,
+    Preflight,
+    ShellExists,
+)
 from lambwright.services.release_service import ReleaseService
 
 from .cli import cli
@@ -112,7 +122,15 @@ def _context(
         only=list(only) or None,
     )
     env = config.environments[environment]
-    service = ReleaseService(BotocraftGateway(env.profile, env.region), console.print)
+    gateway = BotocraftGateway(env.profile, env.region)
+    preflight = Preflight(
+        [
+            ShellExists(gateway),
+            ImageTagExists(BotocraftEcrGateway(env.profile, env.region)),
+            NoReleaseInProgress(gateway),
+        ]
+    )
+    service = ReleaseService(gateway, console.print, preflight=preflight)
     return config, specs, service
 
 

@@ -13,6 +13,7 @@ if TYPE_CHECKING:
 
     from lambwright.models.config import FunctionSpec
     from lambwright.services.gateway import LambdaGateway
+    from lambwright.services.preflight import Preflight
 
 #: The Alias that Triggers target.
 LIVE = "live"
@@ -39,6 +40,7 @@ class ReleaseService:
         gateway: The Lambda calls.
         progress: Called with one line per step.
         sleep: Used between gradual Steps; replaceable in tests.
+        preflight: Checks run before a Release writes anything; ``None`` skips them.
 
     """
 
@@ -47,11 +49,13 @@ class ReleaseService:
         gateway: LambdaGateway,
         progress: Callable[[str], None] = lambda _: None,
         sleep: Callable[[float], None] = time.sleep,
+        preflight: Preflight | None = None,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
         self._say = progress
         self._sleep = sleep
+        self._preflight = preflight
 
     def release(
         self,
@@ -79,10 +83,12 @@ class ReleaseService:
 
         Raises:
             ConflictError: If ``expect_live`` does not match.
-            ReleaseError: If the Function or its ``live`` Alias is missing.
+            ReleaseError: If Preflight finds errors, or the Function or its ``live``
+                Alias is missing.
 
         """
         name = spec.function_name
+        self._run_preflight(spec)
         try:
             previous = self._gw.get_alias(name, LIVE).version
         except LookupError as exc:
@@ -102,6 +108,24 @@ class ReleaseService:
         if promote:
             self.promote(name, version, steps=steps, interval=interval)
         return ReleaseResult(name, version, previous, promoted=promote)
+
+    def _run_preflight(self, spec: FunctionSpec) -> None:
+        """
+        Stop the Release if Preflight reports any error.
+
+        Args:
+            spec: The Function for the Environment.
+
+        Raises:
+            ReleaseError: Listing every error together.
+
+        """
+        if self._preflight is None:
+            return
+        errors = [p.message for p in self._preflight.run(spec) if p.level == "error"]
+        if errors:
+            msg = f"{spec.function_name}: preflight failed: " + "; ".join(errors)
+            raise ReleaseError(msg)
 
     def promote(
         self,

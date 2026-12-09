@@ -48,6 +48,9 @@ class ShellGateway:
             raise LookupError(name)
         return AliasState("1")
 
+    def update_status(self, n):
+        return "Successful"
+
     def list_function_names(self, prefix):
         self.calls.append(("list", prefix))
         return [n for n in [*self.existing, *self.extra] if n.startswith(prefix)]

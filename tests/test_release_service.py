@@ -8,6 +8,12 @@ from lambwright.exc import ConfigurationError, ConflictError, ReleaseError
 from lambwright.models.config import Config, FunctionSpec
 from lambwright.services.config_loader import resolve
 from lambwright.services.gateway import AliasState
+from lambwright.services.preflight import (
+    ImageTagExists,
+    NoReleaseInProgress,
+    Preflight,
+    ShellExists,
+)
 from lambwright.services.release_service import ReleaseService
 
 
@@ -52,6 +58,9 @@ class FakeGateway:
     def list_function_names(self, prefix):
         return []
 
+    def update_status(self, n):
+        return "Successful"
+
 
 SPEC = FunctionSpec(
     name="hello",
@@ -77,6 +86,65 @@ def test_release_orders_steps_and_waits_between_updates():
     assert kinds == ["code", "wait", "config", "wait", "publish", "active", "alias"]
     assert (result.version, result.previous, result.promoted) == ("3", "2", True)
     assert gw.alias.version == "3"
+
+
+class _Ecr:
+    def __init__(self, present=True):
+        self.present = present
+
+    def tag_exists(self, image):
+        return self.present
+
+
+def pre_svc(gw, *, exists=True, present=True, status="Successful"):
+    gw.exists = exists
+    gw.status = status
+    gw.function_exists = lambda n: gw.exists
+    gw.update_status = lambda n: gw.status
+    checks = [ShellExists(gw), ImageTagExists(_Ecr(present)), NoReleaseInProgress(gw)]
+    return ReleaseService(gw, preflight=Preflight(checks), sleep=lambda _: None)
+
+
+def test_missing_shell_blocks_release_before_any_lambda_write():
+    gw = FakeGateway()
+    with pytest.raises(ReleaseError, match="p-test-hello"):
+        pre_svc(gw, exists=False).release(SPEC)
+    assert gw.calls == []
+
+
+def test_missing_image_tag_blocks_release():
+    gw = FakeGateway()
+    with pytest.raises(ReleaseError, match="r/p:1.0.0"):
+        pre_svc(gw, present=False).release(SPEC)
+    assert gw.calls == []
+
+
+def test_in_progress_update_blocks_release():
+    gw = FakeGateway()
+    with pytest.raises(ReleaseError, match="in progress"):
+        pre_svc(gw, status="InProgress").release(SPEC)
+    assert gw.calls == []
+
+
+def test_all_errors_listed_together():
+    gw = FakeGateway()
+    service = pre_svc(gw, exists=False, present=False)
+    with pytest.raises(ReleaseError) as info:
+        service.release(SPEC)
+    assert "p-test-hello" in str(info.value)
+    assert "r/p:1.0.0" in str(info.value)
+
+
+def test_preflight_none_keeps_current_behavior():
+    gw = FakeGateway()
+    ReleaseService(gw, preflight=None, sleep=lambda _: None).release(SPEC)
+    assert gw.calls[0] == ("code", "r/p:1.0.0")
+
+
+def test_release_still_sends_the_tag_reference():
+    gw = FakeGateway()
+    pre_svc(gw).release(SPEC)
+    assert gw.calls[0] == ("code", "r/p:1.0.0")
 
 
 def test_no_promote_leaves_live():
