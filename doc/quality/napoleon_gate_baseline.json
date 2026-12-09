@@ -1,0 +1,1046 @@
+{
+  "generated_at_utc": "2026-12-09T17:14:33.742486+00:00",
+  "violation_count": 130,
+  "violations": [
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py:29:DOC100:PackageDistribution",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py",
+      "line": 29,
+      "code": "DOC100",
+      "symbol": "PackageDistribution",
+      "message": "Missing class docstring."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py:121:DOC202:cli",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py",
+      "line": 121,
+      "code": "DOC202",
+      "symbol": "cli",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py:235:DOC202:show_settings",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/cli.py",
+      "line": 235,
+      "code": "DOC202",
+      "symbol": "show_settings",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py:52:DOC202:_print",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py",
+      "line": 52,
+      "code": "DOC202",
+      "symbol": "_print",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py:144:DOC202:plan",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py",
+      "line": 144,
+      "code": "DOC202",
+      "symbol": "plan",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py:172:DOC202:status",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/plan.py",
+      "line": 172,
+      "code": "DOC202",
+      "symbol": "status",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:99:DOC205:_verbose",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 99,
+      "code": "DOC205",
+      "symbol": "_verbose",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:105:DOC202:_run",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 105,
+      "code": "DOC202",
+      "symbol": "_run",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:105:DOC205:_run",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 105,
+      "code": "DOC205",
+      "symbol": "_run",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:179:DOC200:_steps",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 179,
+      "code": "DOC200",
+      "symbol": "_steps",
+      "message": "Missing docstring on function/method."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:183:DOC302:_common",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 183,
+      "code": "DOC302",
+      "symbol": "_common",
+      "message": "Module-level global variable missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:197:DOC200:_apply",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 197,
+      "code": "DOC200",
+      "symbol": "_apply",
+      "message": "Missing docstring on function/method."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:214:DOC202:release",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 214,
+      "code": "DOC202",
+      "symbol": "release",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:241:DOC202:promote",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 241,
+      "code": "DOC202",
+      "symbol": "promote",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py:258:DOC202:demote",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/release.py",
+      "line": 258,
+      "code": "DOC202",
+      "symbol": "demote",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/utils.py:8:DOC302:console",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/utils.py",
+      "line": 8,
+      "code": "DOC302",
+      "symbol": "console",
+      "message": "Module-level global variable missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/utils.py:9:DOC302:stderr_console",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/utils.py",
+      "line": 9,
+      "code": "DOC302",
+      "symbol": "stderr_console",
+      "message": "Module-level global variable missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/validate.py:38:DOC202:validate",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/cli/validate.py",
+      "line": 38,
+      "code": "DOC202",
+      "symbol": "validate",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/main.py:4:DOC200:main",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/main.py",
+      "line": 4,
+      "code": "DOC200",
+      "symbol": "main",
+      "message": "Missing docstring on function/method."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:19:DOC300:EnvironmentSpec.model_config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 19,
+      "code": "DOC300",
+      "symbol": "EnvironmentSpec.model_config",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:30:DOC300:FunctionOverride.model_config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 30,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.model_config",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:32:DOC300:FunctionOverride.description",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 32,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.description",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:33:DOC300:FunctionOverride.memory",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 33,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.memory",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:34:DOC300:FunctionOverride.timeout",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 34,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.timeout",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:35:DOC300:FunctionOverride.ephemeral_storage",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 35,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.ephemeral_storage",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:36:DOC300:FunctionOverride.handler",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 36,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.handler",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:37:DOC300:FunctionOverride.environment",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 37,
+      "code": "DOC300",
+      "symbol": "FunctionOverride.environment",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:43:DOC300:FunctionConfig.memory",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 43,
+      "code": "DOC300",
+      "symbol": "FunctionConfig.memory",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:44:DOC300:FunctionConfig.timeout",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 44,
+      "code": "DOC300",
+      "symbol": "FunctionConfig.timeout",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:45:DOC300:FunctionConfig.ephemeral_storage",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 45,
+      "code": "DOC300",
+      "symbol": "FunctionConfig.ephemeral_storage",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:46:DOC300:FunctionConfig.environment",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 46,
+      "code": "DOC300",
+      "symbol": "FunctionConfig.environment",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:54:DOC300:TerraformConfig.model_config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 54,
+      "code": "DOC300",
+      "symbol": "TerraformConfig.model_config",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:113:DOC300:Config.model_config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 113,
+      "code": "DOC300",
+      "symbol": "Config.model_config",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:115:DOC300:Config.project",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 115,
+      "code": "DOC300",
+      "symbol": "Config.project",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:122:DOC300:Config.environments",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 122,
+      "code": "DOC300",
+      "symbol": "Config.environments",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:123:DOC300:Config.functions",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 123,
+      "code": "DOC300",
+      "symbol": "Config.functions",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:129:DOC300:FunctionSpec.name",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 129,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.name",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:134:DOC300:FunctionSpec.command",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 134,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.command",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:135:DOC300:FunctionSpec.description",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 135,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.description",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:136:DOC300:FunctionSpec.memory",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 136,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.memory",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:137:DOC300:FunctionSpec.timeout",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 137,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.timeout",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py:138:DOC300:FunctionSpec.ephemeral_storage",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/models/config.py",
+      "line": 138,
+      "code": "DOC300",
+      "symbol": "FunctionSpec.ephemeral_storage",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:34:DOC202:_LazyState.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 34,
+      "code": "DOC202",
+      "symbol": "_LazyState.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:41:DOC301:_LazyState._declared",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 41,
+      "code": "DOC301",
+      "symbol": "_LazyState._declared",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:42:DOC301:_LazyState._lookups",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 42,
+      "code": "DOC301",
+      "symbol": "_LazyState._lookups",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:43:DOC301:_LazyState._replacements",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 43,
+      "code": "DOC301",
+      "symbol": "_LazyState._replacements",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:44:DOC301:_LazyState._values",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 44,
+      "code": "DOC301",
+      "symbol": "_LazyState._values",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py:196:DOC203:resolve",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/config_loader.py",
+      "line": 196,
+      "code": "DOC203",
+      "symbol": "resolve",
+      "message": "Missing required Napoleon section 'Keyword Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:47:DOC202:LambdaGateway.update_code",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 47,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.update_code",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:50:DOC202:LambdaGateway.update_configuration",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 50,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.update_configuration",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:53:DOC202:LambdaGateway.wait_updated",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 53,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.wait_updated",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:56:DOC202:LambdaGateway.publish_version",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 56,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.publish_version",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:59:DOC202:LambdaGateway.wait_version_active",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 59,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.wait_version_active",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:62:DOC202:LambdaGateway.get_alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 62,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.get_alias",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:65:DOC202:LambdaGateway.set_alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 65,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.set_alias",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:74:DOC202:LambdaGateway.list_versions",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 74,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.list_versions",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:77:DOC202:LambdaGateway.function_exists",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 77,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.function_exists",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:80:DOC202:LambdaGateway.list_function_names",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 80,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.list_function_names",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:83:DOC202:LambdaGateway.update_status",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 83,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.update_status",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:86:DOC202:LambdaGateway.get_live_configuration",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 86,
+      "code": "DOC202",
+      "symbol": "LambdaGateway.get_live_configuration",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:100:DOC202:BotocraftGateway.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 100,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:106:DOC301:BotocraftGateway._fns",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 106,
+      "code": "DOC301",
+      "symbol": "BotocraftGateway._fns",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:107:DOC301:BotocraftGateway._aliases",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 107,
+      "code": "DOC301",
+      "symbol": "BotocraftGateway._aliases",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:109:DOC200:BotocraftGateway._fn",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 109,
+      "code": "DOC200",
+      "symbol": "BotocraftGateway._fn",
+      "message": "Missing docstring on function/method."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:116:DOC200:BotocraftGateway._alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 116,
+      "code": "DOC200",
+      "symbol": "BotocraftGateway._alias",
+      "message": "Missing docstring on function/method."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:130:DOC202:BotocraftGateway.update_code",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 130,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.update_code",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:171:DOC202:BotocraftGateway.update_configuration",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 171,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.update_configuration",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:175:DOC202:BotocraftGateway.wait_updated",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 175,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.wait_updated",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:179:DOC202:BotocraftGateway.publish_version",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 179,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.publish_version",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:179:DOC205:BotocraftGateway.publish_version",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 179,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.publish_version",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:184:DOC202:BotocraftGateway.wait_version_active",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 184,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.wait_version_active",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:188:DOC202:BotocraftGateway.get_alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 188,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.get_alias",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:188:DOC205:BotocraftGateway.get_alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 188,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.get_alias",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:232:DOC202:BotocraftGateway.set_alias",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 232,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.set_alias",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:243:DOC202:BotocraftGateway.list_versions",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 243,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.list_versions",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:243:DOC205:BotocraftGateway.list_versions",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 243,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.list_versions",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:252:DOC202:BotocraftGateway.function_exists",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 252,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.function_exists",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:252:DOC205:BotocraftGateway.function_exists",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 252,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.function_exists",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:263:DOC202:BotocraftGateway.list_function_names",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 263,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.list_function_names",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:263:DOC205:BotocraftGateway.list_function_names",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 263,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.list_function_names",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:271:DOC202:BotocraftGateway.update_status",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 271,
+      "code": "DOC202",
+      "symbol": "BotocraftGateway.update_status",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:271:DOC205:BotocraftGateway.update_status",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 271,
+      "code": "DOC205",
+      "symbol": "BotocraftGateway.update_status",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:306:DOC302:_ECR_IMAGE",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 306,
+      "code": "DOC302",
+      "symbol": "_ECR_IMAGE",
+      "message": "Module-level global variable missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:343:DOC202:EcrGateway.tag_exists",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 343,
+      "code": "DOC202",
+      "symbol": "EcrGateway.tag_exists",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:360:DOC202:BotocraftEcrGateway.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 360,
+      "code": "DOC202",
+      "symbol": "BotocraftEcrGateway.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:366:DOC301:BotocraftEcrGateway._images",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 366,
+      "code": "DOC301",
+      "symbol": "BotocraftEcrGateway._images",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py:395:DOC202:StateGateway.read",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/gateway.py",
+      "line": 395,
+      "code": "DOC202",
+      "symbol": "StateGateway.read",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py:186:DOC202:TerraformLookups.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py",
+      "line": 186,
+      "code": "DOC202",
+      "symbol": "TerraformLookups.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py:188:DOC301:TerraformLookups._config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py",
+      "line": 188,
+      "code": "DOC301",
+      "symbol": "TerraformLookups._config",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py:189:DOC301:TerraformLookups._gateway",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/lookups.py",
+      "line": 189,
+      "code": "DOC301",
+      "symbol": "TerraformLookups._gateway",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py:68:DOC205:PlanResult.failed",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py",
+      "line": 68,
+      "code": "DOC205",
+      "symbol": "PlanResult.failed",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py:87:DOC202:PlanService.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py",
+      "line": 87,
+      "code": "DOC202",
+      "symbol": "PlanService.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py:94:DOC301:PlanService._gateway",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py",
+      "line": 94,
+      "code": "DOC301",
+      "symbol": "PlanService._gateway",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py:95:DOC301:PlanService._preflight",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py",
+      "line": 95,
+      "code": "DOC301",
+      "symbol": "PlanService._preflight",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py:96:DOC301:PlanService._redact",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/plan_service.py",
+      "line": 96,
+      "code": "DOC301",
+      "symbol": "PlanService._redact",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:20:DOC202:PreflightCheck.check",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 20,
+      "code": "DOC202",
+      "symbol": "PreflightCheck.check",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:33:DOC202:ShellExists.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 33,
+      "code": "DOC202",
+      "symbol": "ShellExists.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:35:DOC301:ShellExists._gw",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 35,
+      "code": "DOC301",
+      "symbol": "ShellExists._gw",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:63:DOC202:ImageTagExists.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 63,
+      "code": "DOC202",
+      "symbol": "ImageTagExists.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:65:DOC301:ImageTagExists._ecr",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 65,
+      "code": "DOC301",
+      "symbol": "ImageTagExists._ecr",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:96:DOC202:NoReleaseInProgress.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 96,
+      "code": "DOC202",
+      "symbol": "NoReleaseInProgress.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:98:DOC301:NoReleaseInProgress._gw",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 98,
+      "code": "DOC301",
+      "symbol": "NoReleaseInProgress._gw",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:130:DOC202:Preflight.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 130,
+      "code": "DOC202",
+      "symbol": "Preflight.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py:132:DOC301:Preflight._checks",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/preflight.py",
+      "line": 132,
+      "code": "DOC301",
+      "symbol": "Preflight._checks",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:26:DOC300:ReleaseResult.function",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 26,
+      "code": "DOC300",
+      "symbol": "ReleaseResult.function",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:48:DOC202:ReleaseService.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 48,
+      "code": "DOC202",
+      "symbol": "ReleaseService.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:57:DOC301:ReleaseService._gw",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 57,
+      "code": "DOC301",
+      "symbol": "ReleaseService._gw",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:58:DOC301:ReleaseService._progress",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 58,
+      "code": "DOC301",
+      "symbol": "ReleaseService._progress",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:59:DOC301:ReleaseService._redact",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 59,
+      "code": "DOC301",
+      "symbol": "ReleaseService._redact",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:60:DOC301:ReleaseService._sleep",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 60,
+      "code": "DOC301",
+      "symbol": "ReleaseService._sleep",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py:61:DOC301:ReleaseService._preflight",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/release_service.py",
+      "line": 61,
+      "code": "DOC301",
+      "symbol": "ReleaseService._preflight",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py:53:DOC202:StatusService.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py",
+      "line": 53,
+      "code": "DOC202",
+      "symbol": "StatusService.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py:55:DOC301:StatusService._gateway",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py",
+      "line": 55,
+      "code": "DOC301",
+      "symbol": "StatusService._gateway",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py:73:DOC202:StatusService._one",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py",
+      "line": 73,
+      "code": "DOC202",
+      "symbol": "StatusService._one",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py:73:DOC205:StatusService._one",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/status_service.py",
+      "line": 73,
+      "code": "DOC205",
+      "symbol": "StatusService._one",
+      "message": "Missing required Napoleon section 'Returns:' or 'Yields:' for function with yielded/returned value."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:46:DOC301:_SkippedLookups.names",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 46,
+      "code": "DOC301",
+      "symbol": "_SkippedLookups.names",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:89:DOC101:RecordingLookups",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 89,
+      "code": "DOC101",
+      "symbol": "RecordingLookups",
+      "message": "Class with constructor arguments must document Args: in class docstring."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:92:DOC202:RecordingLookups.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 92,
+      "code": "DOC202",
+      "symbol": "RecordingLookups.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:94:DOC301:RecordingLookups._inner",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 94,
+      "code": "DOC301",
+      "symbol": "RecordingLookups._inner",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:95:DOC301:RecordingLookups.values",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 95,
+      "code": "DOC301",
+      "symbol": "RecordingLookups.values",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:151:DOC202:ValidateService.__init__",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 151,
+      "code": "DOC202",
+      "symbol": "ValidateService.__init__",
+      "message": "Missing required Napoleon section 'Args:'."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py:159:DOC301:ValidateService._gateway",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/services/validate_service.py",
+      "line": 159,
+      "code": "DOC301",
+      "symbol": "ValidateService._gateway",
+      "message": "Instance attribute assigned in __init__ is missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:33:DOC300:Settings.model_config",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 33,
+      "code": "DOC300",
+      "symbol": "Settings.model_config",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:39:DOC300:Settings.app_name",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 39,
+      "code": "DOC300",
+      "symbol": "Settings.app_name",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:44:DOC300:Settings.app_version",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 44,
+      "code": "DOC300",
+      "symbol": "Settings.app_version",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:57:DOC300:Settings.default_output_format",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 57,
+      "code": "DOC300",
+      "symbol": "Settings.default_output_format",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:60:DOC300:Settings.enable_colors",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 60,
+      "code": "DOC300",
+      "symbol": "Settings.enable_colors",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:61:DOC300:Settings.quiet_mode",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 61,
+      "code": "DOC300",
+      "symbol": "Settings.quiet_mode",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:64:DOC300:Settings.log_level",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 64,
+      "code": "DOC300",
+      "symbol": "Settings.log_level",
+      "message": "Class attribute missing '#:' documentation."
+    },
+    {
+      "key": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py:67:DOC300:Settings.log_file",
+      "path": "/Users/cmalek/src/workspace/lambwright/lambwright/settings.py",
+      "line": 67,
+      "code": "DOC300",
+      "symbol": "Settings.log_file",
+      "message": "Class attribute missing '#:' documentation."
+    }
+  ]
+}

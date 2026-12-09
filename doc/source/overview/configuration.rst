@@ -9,7 +9,7 @@ configuration files, environment variables, and command-line options.
 configuration should work for most use cases, but you can customise behavior
 through various configuration methods.
 
-The Project File: lambwright.yml
+The Project File: lambwright.ymlThe Project File: lambwright.yml
 --------------------------------
 
 The settings described below under "Configuration Methods" configure the
@@ -19,25 +19,41 @@ command names it (default ``lambwright.yml``). ``lambwright schema`` prints its
 JSON Schema. See :doc:`/overview/ownership` for what Terraform owns and what
 lambwright owns.
 
-Names
-^^^^^
+Project, Function and Environment Names
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-The project name is at most 20 characters: lowercase letters and digits in
-hyphen-separated words (``my-app``). It is the one name that is hard to change, so it
-is capped to leave a Function name at least 36 characters with a 6-character
-Environment name. The project, Function and Environment names together must keep
-``<project>-<function>-<environment>`` at most 64 characters and use only letters,
-digits, hyphens and underscores, because that is the Lambda function name and AWS Lambda
-accepts nothing else. No part may be empty. Lambwright stops with exit 2 before any AWS
-call, and ``lambwright validate`` reports every Function that breaks the rule. When a
-name rule fails, ``validate`` reports the name problems first; its other config checks
-run once the names are fixed.
+The project name must be at most 20 characters: lowercase letters and digits in
+hyphen-separated words (``my-app``).  The reason for this is that we will name
+each function in AWS like so: ``<project>-<function>-<environment>``.  Function
+names can be no longer than 64 characters, so the project name is capped to
+leave a Function name at least 36 characters with a 6-character Environment
+name.  We cap the project name at 20 characters because that is hard to change,
+while the function name is easy to change and environment name are easy to
+change.
 
-Terraform Values
-^^^^^^^^^^^^^^^^
+The project, Function and Environment names together with separation by hyphens
+can be no longer than 64 characters, and only use letters, digits, hyphens and
+underscores; that is the AWS Lambda function name format.
 
-The ``terraform:`` block names one Terraform statefile and declares which of its
-outputs the file may use:
+If when combined, the resulting name is longer than 64 characters, or contains
+characters that are not letters, digits, hyphens or underscores, Lambwright
+stops with exit 2 before any AWS call, and ``lambwright validate`` reports every
+Function that breaks the rule. When a name rule fails, ``validate`` reports the
+name problems first; its other config checks run once the names are fixed.
+
+Using Terraform statefile values
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+If you've built your infrastructure with Terraform, you can use values from the
+Terraform statefile in your ``lambwright.yml`` file. This is useful to keep your
+``lambwright`` produced configuration in AWS in sync with your Terraform code.
+
+To do this, we add a ``terraform:`` block to the ``lambwright.yml`` file.  The
+``terraform:`` block names one Terraform statefile and declares which of its
+outputs the ``lambwright.yml`` file may reference.  This is so that if you
+have an enormous set of outputs in your Terraform statefile, you can declare
+only the ones you want to use in your ``lambwright.yml`` file.  This helps to
+prevent you from using the wrong outputs in your ``lambwright.yml`` file.
 
 .. code-block:: yaml
 
@@ -52,7 +68,9 @@ outputs the file may use:
     image: ${terraform.ecr_repo_url}:${lambwright.version}
 
 - ``statefile`` is an ``s3://bucket/key`` URL. Lambwright does not derive the
-  path; write it out. Replacements such as ``${lambwright.environment}`` work in it.
+  path; write it out. Replacements such as ``${lambwright.environment}`` work in
+  it -- this is important for identifying the correct path to the terraform
+  workspace statefile
 - ``profile`` and ``region`` apply only to reading the state. With neither, the
   default credential chain is used.
 - Use a value as ``${terraform.NAME}``. Only names declared under ``lookups:``
@@ -69,22 +87,42 @@ Lambwright reads the state and never writes it.
 Replacements
 ^^^^^^^^^^^^
 
-Besides ``${env.X}`` (values from the Env files named by ``env_files``) and ``${terraform.NAME}``, the file
-can use:
+The ``lambwright.yml`` file can use replacements for values that can only be
+determined at runtime, not at the time the file is written.  These replacements
+are called "placeholders" and are denoted by ``${source.NAME}``.  The
+placeholders are replaced with the values when the file is read.  There are
+three sources of placeholders:
 
-- ``${lambwright.project}``, ``${lambwright.environment}`` and
-  ``${lambwright.version}`` (the version in ``pyproject.toml``);
-- ``${lambwright.function}``, only inside a Function's section; it is an error
-  elsewhere;
-- the bare ``${environment}`` and ``${version}`` as aliases.
+- ``${env.X}`` (values from the Env files named by ``env_files``)
+- ``${terraform.NAME}`` (values from the Terraform statefile)
+- ``${lambwright.X}`` (values from the ``lambwright.yml`` file itself)
 
-An unknown ``${lambwright.x}`` is an error that lists the known names.
-``env_files:`` (on an Environment or a Function) names the Env files that supply
-``${env.X}``, and ``secrets:`` (at project level or in a Function) declares Secrets; see
-:doc:`/overview/secrets`. ``${env.X}`` comes only from the Env files. The files are
-UTF-8 ``KEY=value`` lines with no quoting (quotes become part of the value), and they are
-read only when a value is needed: for ``${env.X}`` in ``image`` or a Function's settings,
-and by ``secrets create``, ``update`` and ``diff`` for Secret values.
+Environment files
+    Environment values are loaded from the files named by ``env_files``.
+    These files are UTF-8 ``KEY=value`` lines with no quoting (quotes become
+    part of the value), and they are read only when a value is needed: for
+    ``${env.X}`` in ``image`` or a Function's settings, and by ``secrets
+    create``, ``update`` and ``diff`` for Secret values (see :doc:`/overview/secrets`).
+
+Terraform statefile
+    The Terraform statefile is read once, and only when a ``${terraform.NAME}``
+    is used.  The ``NAME`` in this case is the left hand side of the ``lookups:``
+    mapping in the ``terraform:`` block.
+
+Lambwright.yml file itself
+    The ``lambwright.yml`` file itself can use placeholders for values that are not known
+    at the time the file is written.  These placeholders are denoted by ``${lambwright.X}``.
+
+    These placeholders are:
+
+    - ``${lambwright.project}``: the project name
+    - ``${lambwright.environment}`` or ``${environment}``: the current environment name, passed as an argument to the command
+      ``${lambwright.version}`` or ``${version}``: the version from ``pyproject.toml``
+    - ``${lambwright.function}``: the name of the current function
+
+    Notes:
+    - ``${lambwright.function}`` is only inside a Function's section; it is an error elsewhere.
+    - An unknown ``${lambwright.x}`` is an error that lists the known names.
 
 Per-Environment Overrides
 ^^^^^^^^^^^^^^^^^^^^^^^^^
