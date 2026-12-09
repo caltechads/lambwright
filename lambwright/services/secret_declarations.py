@@ -132,7 +132,7 @@ class SecretDeclarations:
                     name=key,
                     scope=scope,
                     path=self._path(key, function),
-                    kms_key_arn=self._key_arn(name, block, entry.kms_key_arn),
+                    kms_key_arn=self._key_arn(key, function, block, entry.kms_key_arn),
                     env_key=entry.value[len("${env.") : -1],
                 )
         self._check_clash(name, found)
@@ -155,23 +155,39 @@ class SecretDeclarations:
             parts.append(function)
         return "/" + "/".join([*parts, key])
 
-    def _key_arn(self, function: str, block: SecretsBlock, own: str | None) -> str:
+    def _key_arn(
+        self, key: str, function: str | None, block: SecretsBlock, own: str | None
+    ) -> str:
         """
         Pick and fill the KMS key ARN: the Secret's, the section's, the project's.
 
+        ``${lambwright.function}`` is replaced only when the key comes from
+        Function scope; the project's key (its Secrets or its default, even
+        inherited by a Function section) is one key for every Function.
+
         Args:
-            function: The Function being resolved; fills ``${lambwright.function}``.
+            key: The Secret's name, for the message.
+            function: The Function for a Function-scope Secret, else ``None``.
             block: The section the Secret is in.
             own: The Secret's own ``kms_key_arn``, if any.
 
         Returns:
             The ARN with ``${terraform.X}`` and ``${lambwright.*}`` replaced.
 
+        Raises:
+            ConfigurationError: If the ARN cannot be filled; names the Secret.
+
         """
-        project = self._config.secrets
-        arn = own or block.default_kms_key_arn or project.default_kms_key_arn
+        arn = own or block.default_kms_key_arn
+        if arn is None:
+            arn = self._config.secrets.default_kms_key_arn
+            function = None
         assert arn is not None  # noqa: S101  (checked in __init__)
-        return _replace(arn, self._replacements.values(function), self._lookups)
+        try:
+            return _replace(arn, self._replacements.values(function), self._lookups)
+        except ConfigurationError as exc:
+            msg = f"kms key of secret {key!r}: {exc}"
+            raise ConfigurationError(msg) from None
 
     def _check_clash(self, name: str, found: dict[str, SecretSpec]) -> None:
         """

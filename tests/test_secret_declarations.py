@@ -229,3 +229,49 @@ def test_function_default_required_even_if_every_secret_has_its_own_key():
     )
     with pytest.raises(ConfigurationError, match=r"functions\.a\.secrets"):
         declared(cfg)
+
+
+def test_project_default_cannot_use_lambwright_function():
+    cfg = make({"default_kms_key_arn": "k/${lambwright.function}", "A": "${env.A}"})
+    with pytest.raises(ConfigurationError, match="only valid inside a function") as e:
+        declared(cfg)
+    assert "'A'" in str(e.value)
+
+
+def test_project_secret_own_key_cannot_use_lambwright_function():
+    cfg = make(
+        {
+            "default_kms_key_arn": KEY_P,
+            "A": {"value": "${env.A}", "kms_key_arn": "k/${lambwright.function}"},
+        }
+    )
+    with pytest.raises(ConfigurationError, match="only valid inside a function"):
+        declared(cfg)
+
+
+def test_function_scope_keys_can_use_lambwright_function():
+    cfg = make(
+        functions={
+            "a": {
+                "secrets": {
+                    "default_kms_key_arn": "d/${lambwright.function}",
+                    "OWN": {
+                        "value": "${env.O}",
+                        "kms_key_arn": "o/${lambwright.function}",
+                    },
+                    "DEFAULTED": "${env.D}",
+                }
+            }
+        }
+    )
+    keys = {s.name: s.kms_key_arn for s in declared(cfg)}
+    assert keys == {"OWN": "o/a", "DEFAULTED": "d/a"}
+
+
+def test_function_inheriting_project_default_cannot_use_lambwright_function():
+    cfg = make(
+        {"default_kms_key_arn": "k/${lambwright.function}", "P": "${env.P}"},
+        functions={"a": {"secrets": {"A": "${env.A}"}}},
+    )
+    with pytest.raises(ConfigurationError, match="only valid inside a function"):
+        declared(cfg)
