@@ -27,8 +27,13 @@ Consequences
 - Every Release, ``plan`` and ``status`` line shows the project version, which is what
   people look for.
 - An Image stays the same only while its ECR tag does. That depends on tag immutability on
-  the repository, a Terraform setting. Lambwright does not check it. A warning when a
-  repository is mutable is an open question, not a decision.
+  the repository (the Terraform setting ``image_tag_mutability = "IMMUTABLE"``). The owner
+  enforces immutable tags in their team's repositories, but a third party's repository may
+  be mutable, and there a Release can resolve a tag to a different Image than the one
+  ``plan`` reviewed. Decision: Lambwright does not check or warn about mutability.
+  Instead the documentation recommends that every repository used with Lambwright has
+  immutable tags, which is also the better security practice: AWS Security Hub reports an
+  ECR repository with mutable tags as a finding.
 - The tag check calls ECR ``BatchGetImage`` (IAM ``ecr:BatchGetImage``, not
   ``ecr:DescribeImages``) against the session's own registry. An Image in another account's
   registry may be reported missing; this is a known limitation (see the spec's Open items).

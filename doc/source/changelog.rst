@@ -7,6 +7,8 @@ CHANGELOG
 Enhancements
 ^^^^^^^^^^^^
 
+- Document that the ECR repository should use immutable image tags, because a Release
+  names an Image by its tag. Lambwright does not check tag mutability.
 - Add a ``terraform:`` block to ``lambwright.yml`` that names one statefile
   (``s3://bucket/key``) and declares which outputs the file may use under ``lookups:``.
   Use them as ``${terraform.NAME}``. The state is read only when a placeholder uses it,

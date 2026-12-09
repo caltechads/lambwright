@@ -97,6 +97,16 @@ or with the tag ``latest``. The Preflight tag check in ``plan`` and ``release`` 
 digest, an untagged reference, a non-ECR host, or a tag not found in ECR; ``validate``
 does not check the ECR format.
 
+.. important::
+
+   **Use immutable tags in the ECR repository.** A Release names an Image by its tag, so
+   the Image only stays the one you reviewed while the tag cannot be moved. Set
+   ``image_tag_mutability = "IMMUTABLE"`` on the repository (Terraform
+   ``aws_ecr_repository``). Lambwright does not check this and does not warn about a
+   mutable repository, so with a third party's repository you are trusting that nobody
+   re-pushes a released tag. Immutable tags are also the better security practice: AWS
+   Security Hub reports an ECR repository with mutable tags as a finding.
+
 Configuration Methods
 ---------------------
 
