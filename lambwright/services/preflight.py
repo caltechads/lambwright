@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
+from lambwright.exc import ConfigurationError
 from lambwright.services.validate_service import Problem
 
 if TYPE_CHECKING:
@@ -71,10 +72,14 @@ class ImageTagExists:
             spec: The Function for the Environment.
 
         Returns:
-            An error if the tag is missing.
+            An error if the tag is missing or the reference is malformed.
 
         """
-        if self._ecr.tag_exists(spec.image):
+        try:
+            found = self._ecr.tag_exists(spec.image)
+        except ConfigurationError as exc:
+            return [Problem("error", str(exc))]
+        if found:
             return []
         return [Problem("error", f"image {spec.image} does not exist in ECR")]
 

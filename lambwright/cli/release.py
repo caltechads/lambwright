@@ -104,7 +104,12 @@ def _run(fn):
 
 
 def _context(
-    environment: str, config_file: str, env_file: str | None, only: tuple[str, ...]
+    environment: str,
+    config_file: str,
+    env_file: str | None,
+    only: tuple[str, ...],
+    *,
+    preflight: bool = False,
 ):
     path = Path(config_file)
     config = load_config(path)
@@ -123,14 +128,18 @@ def _context(
     )
     env = config.environments[environment]
     gateway = BotocraftGateway(env.profile, env.region)
-    preflight = Preflight(
-        [
-            ShellExists(gateway),
-            ImageTagExists(BotocraftEcrGateway(env.profile, env.region)),
-            NoReleaseInProgress(gateway),
-        ]
+    checks = (
+        Preflight(
+            [
+                ShellExists(gateway),
+                ImageTagExists(BotocraftEcrGateway(env.profile, env.region)),
+                NoReleaseInProgress(gateway),
+            ]
+        )
+        if preflight
+        else None
     )
-    service = ReleaseService(gateway, console.print, preflight=preflight)
+    service = ReleaseService(gateway, console.print, preflight=checks)
     return config, specs, service
 
 
@@ -175,7 +184,9 @@ def release(
     """Release each Function in file order; stop at the first failure."""
 
     def go() -> None:
-        _, specs, service = _context(environment, config_file, env_file, only)
+        _, specs, service = _context(
+            environment, config_file, env_file, only, preflight=True
+        )
         for spec in specs:
             service.release(
                 spec,

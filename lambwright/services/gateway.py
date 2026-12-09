@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
@@ -248,6 +249,40 @@ class BotocraftGateway:
         return str(self._fn(function_name).LastUpdateStatus or "")
 
 
+_ECR_IMAGE = re.compile(
+    r"(?P<account>\d{12})\.dkr\.ecr\.[a-z0-9-]+\.amazonaws\.com(?:\.cn)?"
+    r"/(?P<repository>[^@:\s]+):(?P<tag>[^@:/\s]+)"
+)
+
+
+def parse_ecr_image(image: str) -> tuple[str, str, str]:
+    """
+    Split an ECR image reference into account, repository and tag.
+
+    Args:
+        image: ``<12-digit-account>.dkr.ecr.<region>.amazonaws.com/<repository>:<tag>``;
+            the repository may contain slashes.
+
+    Returns:
+        ``(registry_id, repository, tag)``.
+
+    Raises:
+        ConfigurationError: If ``image`` is untagged, a digest, not an ECR host, or
+            has no repository.
+
+    """
+    from lambwright.exc import ConfigurationError  # noqa: PLC0415
+
+    match = _ECR_IMAGE.fullmatch(image)
+    if match is None:
+        msg = (
+            f"image {image!r} is not a tagged ECR image reference "
+            "(<account>.dkr.ecr.<region>.amazonaws.com/<repository>:<tag>)"
+        )
+        raise ConfigurationError(msg)
+    return match["account"], match["repository"], match["tag"]
+
+
 class EcrGateway(Protocol):
     """What Preflight needs from ECR."""
 
@@ -281,19 +316,21 @@ class BotocraftEcrGateway:
         Say whether the tag exists in ECR.
 
         Args:
-            image: ``repository:tag``, optionally prefixed by the registry host.
+            image: ``<account>.dkr.ecr.<region>.amazonaws.com/<repository>:<tag>``.
 
         Returns:
             ``True`` if the tag resolves to an Image; ``False`` if ECR reports it
             missing.
 
+        Raises:
+            ConfigurationError: If ``image`` is not a tagged ECR image reference.
+
         """
         from botocraft.services.ecr import ImageIdentifier  # noqa: PLC0415
 
-        repository, _, tag = image.rpartition(":")
-        head, sep, rest = repository.partition("/")
-        if sep and "." in head:  # a registry host such as 123.dkr.ecr.<region>...
-            repository = rest
+        _, repository, tag = parse_ecr_image(image)
+        # botocraft's ECRImageManager.get takes no registryId, so an image from
+        # another account's registry is looked up in the session's own registry.
         found = self._images.get(repository, ImageIdentifier(imageTag=tag))
         return found is not None
 

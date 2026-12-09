@@ -8,7 +8,12 @@ from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
 from lambwright.models.config import FunctionSpec
-from lambwright.services.gateway import BotocraftEcrGateway, BotocraftGateway
+from lambwright.exc import ConfigurationError
+from lambwright.services.gateway import (
+    BotocraftEcrGateway,
+    BotocraftGateway,
+    parse_ecr_image,
+)
 from lambwright.services.preflight import (
     ImageTagExists,
     NoReleaseInProgress,
@@ -104,6 +109,9 @@ def ecr(session):
     return g
 
 
+IMG = "123456789012.dkr.ecr.us-west-2.amazonaws.com/r/p:1.0.0"
+
+
 def _args(repo="r/p", tag="1.0.0"):
     return {
         "repositoryName": repo,
@@ -123,7 +131,7 @@ def test_tag_exists_true(ecr):
         stub.add_response(
             "batch_get_image", {"images": [image], "failures": []}, _args()
         )
-        assert ecr.tag_exists("r/p:1.0.0") is True
+        assert ecr.tag_exists(IMG) is True
 
 
 def test_tag_exists_false_on_failures(ecr):
@@ -136,20 +144,20 @@ def test_tag_exists_false_on_failures(ecr):
         stub.add_response(
             "batch_get_image", {"images": [], "failures": [failure]}, _args()
         )
-        assert ecr.tag_exists("r/p:1.0.0") is False
+        assert ecr.tag_exists(IMG) is False
 
 
-def test_tag_exists_strips_registry_host(ecr):
+def test_tag_exists_sends_repository_with_slashes_and_tag(ecr):
     with Stubber(ecr._images.client) as stub:
         stub.add_response("batch_get_image", {"images": [], "failures": []}, _args())
-        ecr.tag_exists("123456789012.dkr.ecr.us-west-2.amazonaws.com/r/p:1.0.0")
+        ecr.tag_exists(IMG)
 
 
 def test_tag_exists_reraises_other_errors(ecr):
     with Stubber(ecr._images.client) as stub:
         stub.add_client_error("batch_get_image", "AccessDeniedException")
         with pytest.raises(ClientError):
-            ecr.tag_exists("r/p:1.0.0")
+            ecr.tag_exists(IMG)
 
 
 def test_update_status_reads_last_update_status(session):
@@ -165,3 +173,37 @@ def test_update_status_reads_last_update_status(session):
             {"FunctionName": "p-test-h"},
         )
         assert g.update_status("p-test-h") == "InProgress"
+
+
+def test_parse_ecr_image_accepts_slashed_repository():
+    host = "123456789012.dkr.ecr.us-west-2.amazonaws.com"
+    assert parse_ecr_image(f"{host}/org/app:1.2.3") == (
+        "123456789012",
+        "org/app",
+        "1.2.3",
+    )
+
+
+@pytest.mark.parametrize(
+    "image",
+    [
+        "123456789012.dkr.ecr.us-west-2.amazonaws.com/app",  # untagged
+        "123456789012.dkr.ecr.us-west-2.amazonaws.com/app@sha256:" + "a" * 64,
+        "123456789012.dkr.ecr.us-west-2.amazonaws.com/:1.0",  # no repository
+        "localhost:5000/app:1.0",
+        "my.org/app:1.0",
+        "r/p:1.0.0",
+        "app",
+    ],
+)
+def test_parse_ecr_image_rejects(image):
+    with pytest.raises(ConfigurationError, match="not a tagged ECR image"):
+        parse_ecr_image(image)
+
+
+def test_bad_reference_becomes_a_problem_not_a_crash():
+    problems = ImageTagExists(BotocraftEcrGateway.__new__(BotocraftEcrGateway)).check(
+        SPEC
+    )
+    assert [p.level for p in problems] == ["error"]
+    assert "r/p:1.0.0" in problems[0].message
