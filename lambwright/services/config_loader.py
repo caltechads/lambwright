@@ -14,7 +14,7 @@ from lambwright.services.replacements import ReplacementValues
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from lambwright.services.lookups import LookupValues, TerraformLookups
+    from lambwright.services.lookups import LookupReader, Lookups
 
 #: ``${name}`` or ``${env.NAME}``.
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
@@ -34,14 +34,14 @@ class _LazyState:
     def __init__(
         self,
         config: Config,
-        lookups: TerraformLookups | None,
+        lookups: Lookups | None,
         replacements: dict[str, str],
     ) -> None:
         """Hold the collaborators; read nothing."""
         self._declared = config.terraform is not None
         self._lookups = lookups
         self._replacements = replacements
-        self._values: LookupValues | None = None
+        self._values: LookupReader | None = None
 
     def get(self, name: str) -> str:
         """
@@ -198,7 +198,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and two value sourc
     environment: str,
     version: str,
     env_file: dict[str, str] | None = None,
-    lookups: TerraformLookups | None = None,
+    lookups: Lookups | None = None,
     *,
     only: list[str] | None = None,
 ) -> list[FunctionSpec]:

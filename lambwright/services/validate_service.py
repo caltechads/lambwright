@@ -15,7 +15,7 @@ if TYPE_CHECKING:
 
     from lambwright.models.config import Config, FunctionSpec
     from lambwright.services.gateway import LambdaGateway
-    from lambwright.services.lookups import LookupValues, TerraformLookups
+    from lambwright.services.lookups import LookupReader, Lookups
 
 
 @dataclass(frozen=True)
@@ -45,7 +45,7 @@ class _SkippedLookups:
         """Start with no names."""
         self.names: set[str] = set()
 
-    def load(self, replacements: Mapping[str, str]) -> _SkippedLookups:  # noqa: ARG002
+    def load(self, replacements: Mapping[str, str]) -> LookupReader:  # noqa: ARG002
         """
         Pretend to read the state.
 
@@ -89,12 +89,12 @@ class _SkippedLookups:
 class RecordingLookups:
     """Passes reads to the real Lookups and keeps the values for redaction."""
 
-    def __init__(self, inner: TerraformLookups) -> None:
+    def __init__(self, inner: Lookups) -> None:
         """Wrap the real Lookups."""
         self._inner = inner
-        self.values: LookupValues | None = None
+        self.values: LookupReader | None = None
 
-    def load(self, replacements: Mapping[str, str]) -> LookupValues:
+    def load(self, replacements: Mapping[str, str]) -> LookupReader:
         """
         Read the state once and keep what was read.
 
@@ -150,7 +150,7 @@ class ValidateService:
 
     def __init__(
         self,
-        lookups: TerraformLookups | None = None,
+        lookups: Lookups | None = None,
         gateway: LambdaGateway | None = None,
     ) -> None:
         """Hold the collaborators."""
@@ -234,7 +234,7 @@ class ValidateService:
         skipped = _SkippedLookups()
         recording = self._recording
         use_real = terraform and recording is not None
-        lookups: object = recording if use_real else skipped
+        lookups: Lookups | None = recording if use_real else skipped
         if config.terraform is None:
             lookups = None
         try:
@@ -243,7 +243,7 @@ class ValidateService:
                 environment,
                 version,
                 env_file,
-                lookups,  # type: ignore[arg-type]
+                lookups,
             )
         except ConfigurationError as exc:
             text = recording.redact(str(exc)) if recording else str(exc)

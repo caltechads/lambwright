@@ -128,7 +128,7 @@ def _build_specs(
             environment,
             _project_version(path.resolve().parent),
             _parse_env_file(Path(env_file) if env_file else None),
-            recording,  # type: ignore[arg-type]
+            recording,
             only=list(only) or None,
         )
     except ValidationError as exc:

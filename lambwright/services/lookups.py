@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from lambwright.exc import ConfigurationError
 
@@ -57,6 +57,44 @@ def statefile_location(
         msg = f"statefile {statefile!r} must be s3://<bucket>/<key>"
         raise ConfigurationError(msg)
     return bucket, key
+
+
+class LookupReader(Protocol):
+    """What ``resolve`` needs from the Lookups of one state."""
+
+    def get(self, name: str) -> str:
+        """
+        Return the text of one Lookup.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        """
+        ...
+
+    def redact(self, text: str) -> str:
+        """
+        Mask sensitive values in ``text``.
+
+        Args:
+            text: Any text that may contain Lookup values.
+
+        """
+        ...
+
+
+class Lookups(Protocol):
+    """A source of Lookups: real, recording or skipped."""
+
+    def load(self, replacements: Mapping[str, str]) -> LookupReader:
+        """
+        Read the state once.
+
+        Args:
+            replacements: Replacements for the statefile URL.
+
+        """
+        ...
 
 
 @dataclass(frozen=True)

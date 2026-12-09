@@ -6,7 +6,13 @@ import pytest
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import TerraformConfig
-from lambwright.services.lookups import TerraformLookups, statefile_location
+from lambwright.services.lookups import (
+    LookupReader,
+    Lookups,
+    TerraformLookups,
+    statefile_location,
+)
+from lambwright.services.validate_service import RecordingLookups, _SkippedLookups
 from tests.fakes import FakeStateGateway
 
 REPL = {"lambwright.environment": "prod", "lambwright.project": "p"}
@@ -143,3 +149,14 @@ def test_redact_leaves_escaped_forms_of_non_sensitive_values():
     v, _ = lookups({"o": {"value": ESCAPABLE, "sensitive": False}}, {"A": "o"})
     rendered = json.dumps({"k": ESCAPABLE})
     assert v.redact(rendered) == rendered
+
+
+def test_recording_and_terraform_lookups_satisfy_the_protocol():
+    cfg = TerraformConfig(statefile="s3://bkt/tf.tfstate", lookups={})
+    real = TerraformLookups(cfg, FakeStateGateway({}))
+    # mypy checks these assignments; at runtime they just have to work.
+    a: Lookups = real
+    b: Lookups = RecordingLookups(real)
+    c: Lookups = _SkippedLookups()
+    reader: LookupReader = c.load(REPL)
+    assert (a, b) and reader.redact("x") == "x"
