@@ -106,3 +106,34 @@ def test_plan_does_not_print_sensitive_value(runner, tmp_path, monkeypatch):
     assert state.calls
     assert "s3cr3t-value" not in result.output
     assert "***" in result.output
+
+
+def test_plan_unreadable_image_is_not_reported_as_no_changes(
+    runner, tmp_path, monkeypatch
+):
+    patch(monkeypatch)
+    Gw.live = replace(BASE, image_uri=None, memory=256, timeout=30)
+    cfg = write(tmp_path)
+    result = runner.invoke(cli, ["plan", "test", "--config", cfg])
+    assert result.exit_code == 0
+    assert (
+        "image: not compared (live image not readable via botocraft)" in result.output
+    )
+    assert "will release reg/app:1.0.0" in result.output
+    assert "no configuration changes; image not compared" in result.output
+
+
+def test_plan_never_prints_environment_values(runner, tmp_path, monkeypatch):
+    patch(monkeypatch)
+    Gw.live = replace(BASE, environment={"OLD": "live-sentinel", "K": "live-k"})
+    env_file = tmp_path / ".env"
+    env_file.write_text("SECRET=file-sentinel\n")
+    cfg = write(tmp_path, {"K": "${env.SECRET}", "L": "literal-sentinel"})
+    result = runner.invoke(
+        cli, ["plan", "test", "--config", cfg, "--env-file", str(env_file)]
+    )
+    assert result.exit_code == 0, result.output
+    assert "sentinel" not in result.output
+    assert "environment.K: changed" in result.output
+    assert "environment.L: added" in result.output
+    assert "environment.OLD: removed" in result.output

@@ -157,7 +157,7 @@ def test_validation_error_does_not_echo_values():
     from pydantic import ValidationError
 
     from lambwright.models.config import FunctionSpec
-    from lambwright.services.validate_service import _locations
+    from lambwright.services.validate_service import validation_locations
 
     with pytest.raises(ValidationError) as caught:
         FunctionSpec(
@@ -172,6 +172,6 @@ def test_validation_error_does_not_echo_values():
             environment={},
         )
     assert "s3cr3t-value" in str(caught.value)  # pydantic does echo it
-    text = _locations(caught.value)
+    text = validation_locations(caught.value)
     assert "memory" in text
     assert "s3cr3t-value" not in text

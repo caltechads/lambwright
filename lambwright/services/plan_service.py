@@ -28,6 +28,8 @@ class PlanChange:
         field: The field; ``environment.NAME`` for one variable.
         old: The live value, as text, with sensitive Lookup values masked.
         new: The value Release would send, masked the same way.
+        kind: ``added``, ``removed`` or ``changed`` for an environment variable
+            (whose values are always ``***``); empty for other fields.
 
     """
 
@@ -39,6 +41,8 @@ class PlanChange:
     old: str
     #: The value Release would send, masked the same way.
     new: str
+    #: ``added``, ``removed`` or ``changed`` for an environment variable; else empty.
+    kind: str = ""
 
 
 @dataclass(frozen=True)
@@ -49,6 +53,7 @@ class PlanResult:
     Args:
         changes: What Release would change.
         problems: Preflight findings, with sensitive Lookup values masked.
+        notes: Things the plan could not compare, as printable lines.
 
     """
 
@@ -56,6 +61,8 @@ class PlanResult:
     changes: list[PlanChange] = field(default_factory=list)
     #: Preflight findings, with sensitive Lookup values masked.
     problems: list[Problem] = field(default_factory=list)
+    #: Things the plan could not compare, as printable lines.
+    notes: list[str] = field(default_factory=list)
 
     @property
     def failed(self) -> bool:
@@ -111,6 +118,14 @@ class PlanService:
             except LookupError:
                 continue
             result.changes.extend(self._diff(spec, live))
+            result.changes.extend(self._env_diff(spec, live))
+            if live.image_uri is None:
+                result.notes.append(
+                    self._redact(
+                        f"{spec.function_name} image: not compared (live image not "
+                        f"readable via botocraft); will release {spec.image}"
+                    )
+                )
         return result
 
     def _diff(self, spec: FunctionSpec, live: LiveConfiguration) -> list[PlanChange]:
@@ -133,14 +148,6 @@ class PlanService:
         ]
         if live.image_uri is not None:
             pairs.append(("image", live.image_uri, spec.image))
-        pairs.extend(
-            (
-                f"environment.{key}",
-                live.environment.get(key, UNSET),
-                spec.environment.get(key, UNSET),
-            )
-            for key in sorted(live.environment.keys() | spec.environment.keys())
-        )
         return [
             PlanChange(
                 spec.function_name,
@@ -151,3 +158,34 @@ class PlanService:
             for name, old, new in pairs
             if old != new
         ]
+
+    def _env_diff(
+        self, spec: FunctionSpec, live: LiveConfiguration
+    ) -> list[PlanChange]:
+        """
+        Compare environment variables by key only; values are never reported.
+
+        Args:
+            spec: What Release would send.
+            live: What is configured now.
+
+        Returns:
+            One change per variable added, removed or changed, with ``***`` values.
+
+        """
+        changes = []
+        for key in sorted(live.environment.keys() | spec.environment.keys()):
+            old, new = live.environment.get(key), spec.environment.get(key)
+            if old == new:
+                continue
+            kind = "added" if old is None else "removed" if new is None else "changed"
+            changes.append(
+                PlanChange(
+                    spec.function_name,
+                    f"environment.{key}",
+                    UNSET if old is None else "***",
+                    UNSET if new is None else "***",
+                    kind,
+                )
+            )
+        return changes

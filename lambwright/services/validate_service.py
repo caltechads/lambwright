@@ -83,7 +83,7 @@ class _SkippedLookups:
         return text
 
 
-class _RecordingLookups:
+class RecordingLookups:
     """Passes reads to the real Lookups and keeps the values for redaction."""
 
     def __init__(self, inner: TerraformLookups) -> None:
@@ -119,7 +119,7 @@ class _RecordingLookups:
         return self.values.redact(text) if self.values else text
 
 
-def _locations(exc: ValidationError) -> str:
+def validation_locations(exc: ValidationError) -> str:
     """
     Summarise a validation failure by field and message only.
 
@@ -215,7 +215,7 @@ class ValidateService:
 
         """
         skipped = _SkippedLookups()
-        recording = _RecordingLookups(self._lookups) if self._lookups else None
+        recording = RecordingLookups(self._lookups) if self._lookups else None
         use_real = terraform and recording is not None
         lookups: object = recording if use_real else skipped
         if config.terraform is None:
@@ -233,7 +233,9 @@ class ValidateService:
             problems.append(Problem("error", text))
             return None
         except ValidationError as exc:
-            problems.append(Problem("error", f"invalid function: {_locations(exc)}"))
+            problems.append(
+                Problem("error", f"invalid function: {validation_locations(exc)}")
+            )
             return None
         problems.extend(
             Problem("warning", f"${{terraform.{n}}} not checked (use --terraform)")

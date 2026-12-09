@@ -86,7 +86,7 @@ def test_plan_reports_only_changed_fields():
     assert got == {
         ("p-test-h", "memory", "128", "256"),
         ("p-test-h", "command", "['old']", "['p.functions.h.handler']"),
-        ("p-test-h", "environment.B", "2", "<unset>"),
+        ("p-test-h", "environment.B", "***", "<unset>"),
     }
 
 
@@ -194,3 +194,31 @@ def test_get_live_configuration_defaults_when_absent(real_gw):
     assert got.command == []
     assert got.environment == {}
     assert got.ephemeral_storage == 512
+
+
+def test_unreadable_live_image_is_reported_not_silently_skipped():
+    result = service(ReadOnlyGateway(live(image_uri=None))).plan([SPEC])
+    assert result.changes == []
+    assert result.notes == [
+        "p-test-h image: not compared (live image not readable via botocraft); "
+        "will release r/p:1.0.0"
+    ]
+
+
+def test_known_live_image_adds_no_note():
+    assert service(ReadOnlyGateway()).plan([SPEC]).notes == []
+
+
+def test_environment_changes_show_key_and_kind_only():
+    spec = SPEC.model_copy(
+        update={"environment": {"A": "new-sentinel", "C": "c-sentinel"}}
+    )
+    gw = ReadOnlyGateway(live(environment={"A": "old-sentinel", "B": "b-sentinel"}))
+    result = service(gw).plan([spec])
+    kinds = {c.field: c.kind for c in result.changes}
+    assert kinds == {
+        "environment.A": "changed",
+        "environment.B": "removed",
+        "environment.C": "added",
+    }
+    assert "sentinel" not in repr(result.changes)

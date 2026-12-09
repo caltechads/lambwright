@@ -23,8 +23,8 @@ from lambwright.services.preflight import (
     ShellExists,
 )
 from lambwright.services.validate_service import (
-    _locations,
-    _RecordingLookups,
+    RecordingLookups,
+    validation_locations,
 )
 
 from .cli import cli
@@ -44,9 +44,18 @@ def _print(result: PlanResult) -> None:
         colour = "red" if problem.level == "error" else "yellow"
         click.echo(click.style(problem.level, fg=colour) + f": {problem.message}")
     for change in result.changes:
-        click.echo(f"{change.function}: {change.field}: {change.old} -> {change.new}")
+        what = f"{change.kind} " if change.kind else ""
+        click.echo(
+            f"{change.function}: {change.field}: {what}{change.old} -> {change.new}"
+        )
+    for note in result.notes:
+        click.echo(note)
     if not result.changes:
-        click.echo("no changes")
+        click.echo(
+            "no configuration changes; image not compared"
+            if result.notes
+            else "no changes"
+        )
 
 
 @cli.command(help="Show what release would change; change nothing.")
@@ -58,7 +67,7 @@ def plan(environment, config_file, env_file, only):
         path = Path(config_file)
         config = load_config(path)
         recording = (
-            _RecordingLookups(
+            RecordingLookups(
                 TerraformLookups(config.terraform, BotocraftStateGateway())
             )
             if config.terraform
@@ -75,7 +84,7 @@ def plan(environment, config_file, env_file, only):
                 only=list(only) or None,
             )
         except ValidationError as exc:
-            msg = f"invalid function: {_locations(exc)}"
+            msg = f"invalid function: {validation_locations(exc)}"
             raise ConfigurationError(msg) from None
         except ConfigurationError as exc:
             raise ConfigurationError(redact(str(exc))) from None
