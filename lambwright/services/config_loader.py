@@ -159,13 +159,13 @@ def function_name(project: str, environment: str, name: str) -> str:
     Args:
         project: The project name.
         environment: The Environment name.
-        name: The Function name in the file; empty gives the shared prefix.
+        name: The Function name in the file.
 
     Returns:
-        ``<project>-<environment>-<name>``.
+        ``<project>-<name>-<environment>``.
 
     """
-    return f"{project}-{environment}-{name}"
+    return f"{project}-{name}-{environment}"
 
 
 def load_config(path: Path) -> Config:

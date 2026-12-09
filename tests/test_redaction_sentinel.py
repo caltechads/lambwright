@@ -679,7 +679,7 @@ def test_unrelated_env_values_leave_status_text_alone(runner, tmp_path, monkeypa
     result = _run_unrelated(runner, tmp_path, monkeypatch, ["status", "test"])
     assert result.exit_code == 0, result.output
     assert result.output.strip() == (
-        "app-test-a: live=2 routing=3=0.1 image=reg/app:1.0.0 versions=1,2,3"
+        "app-a-test: live=2 routing=3=0.1 image=reg/app:1.0.0 versions=1,2,3"
     )
 
 
@@ -700,8 +700,8 @@ def test_unrelated_env_values_leave_plan_output_alone(
     result = _run_unrelated(runner, tmp_path, monkeypatch, ["plan", "test"])
     assert result.exit_code == 0, result.output
     # plan always hides environment values; the numbers must survive.
-    assert "app-test-a: memory: 128 -> 256" in result.output
-    assert "app-test-a: timeout: 3 -> 30" in result.output
+    assert "app-a-test: memory: 128 -> 256" in result.output
+    assert "app-a-test: timeout: 3 -> 30" in result.output
 
 
 def test_unrelated_env_values_leave_release_output_alone(
@@ -710,7 +710,7 @@ def test_unrelated_env_values_leave_release_output_alone(
     result = _run_unrelated(runner, tmp_path, monkeypatch, ["release", "test"])
     assert result.exit_code == 0, result.output
     text = result.output + consoles[0].getvalue() + consoles[1].getvalue()
-    assert "app-test-a: update code -> reg/app:1.0.0" in text
+    assert "app-a-test: update code -> reg/app:1.0.0" in text
     assert "***" not in text
 
 

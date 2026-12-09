@@ -212,3 +212,9 @@ def test_resolve_replaces_version_in_key_arn():
     )
     (spec,) = resolve(cfg, "test", "1.0")
     assert spec.secrets[0].kms_key_arn == "k/1.0"
+
+
+def test_function_name_is_project_function_environment():
+    from lambwright.services.config_loader import function_name
+
+    assert function_name("myapp", "test", "hello") == "myapp-hello-test"

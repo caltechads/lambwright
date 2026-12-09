@@ -15,7 +15,7 @@ from lambwright.services.validate_service import Problem
 
 SPEC = FunctionSpec(
     name="h",
-    function_name="p-test-h",
+    function_name="p-h-test",
     image="r/p:1.0.0",
     command=["p.functions.h.handler"],
     description="d",
@@ -84,9 +84,9 @@ def test_plan_reports_only_changed_fields():
     result = service(gw).plan([SPEC])
     got = {(c.function, c.field, c.old, c.new) for c in result.changes}
     assert got == {
-        ("p-test-h", "memory", "128", "256"),
-        ("p-test-h", "command", "['old']", "['p.functions.h.handler']"),
-        ("p-test-h", "environment.B", "***", "<unset>"),
+        ("p-h-test", "memory", "128", "256"),
+        ("p-h-test", "command", "['old']", "['p.functions.h.handler']"),
+        ("p-h-test", "environment.B", "***", "<unset>"),
     }
 
 
@@ -118,7 +118,7 @@ def test_missing_shell_does_not_crash():
     result = service(gw, [ShellExists(gw)]).plan([SPEC])
     assert result.changes == []
     assert result.failed
-    assert "p-test-h" in result.problems[0].message
+    assert "p-h-test" in result.problems[0].message
 
 
 def test_plan_makes_no_write_call():
@@ -163,7 +163,7 @@ def test_get_live_configuration_reads_owned_fields(real_gw):
         stub.add_response(
             "get_function_configuration",
             {
-                "FunctionName": "p-test-h",
+                "FunctionName": "p-h-test",
                 "Version": "$LATEST",
                 "MemorySize": 256,
                 "Timeout": 30,
@@ -171,9 +171,9 @@ def test_get_live_configuration_reads_owned_fields(real_gw):
                 "Environment": {"Variables": {"A": "1"}},
                 "ImageConfigResponse": {"ImageConfig": {"Command": ["x.handler"]}},
             },
-            {"FunctionName": "p-test-h"},
+            {"FunctionName": "p-h-test"},
         )
-        got = real_gw.get_live_configuration("p-test-h")
+        got = real_gw.get_live_configuration("p-h-test")
         stub.assert_no_pending_responses()
     assert got.memory == 256
     assert got.timeout == 30
@@ -187,10 +187,10 @@ def test_get_live_configuration_defaults_when_absent(real_gw):
     with Stubber(real_gw._fns.client) as stub:
         stub.add_response(
             "get_function_configuration",
-            {"FunctionName": "p-test-h", "Version": "$LATEST"},
-            {"FunctionName": "p-test-h"},
+            {"FunctionName": "p-h-test", "Version": "$LATEST"},
+            {"FunctionName": "p-h-test"},
         )
-        got = real_gw.get_live_configuration("p-test-h")
+        got = real_gw.get_live_configuration("p-h-test")
     assert got.command == []
     assert got.environment == {}
     assert got.ephemeral_storage == 512
@@ -200,7 +200,7 @@ def test_unreadable_live_image_is_reported_not_silently_skipped():
     result = service(ReadOnlyGateway(live(image_uri=None))).plan([SPEC])
     assert result.changes == []
     assert result.notes == [
-        "p-test-h image: not compared (live image not readable via botocraft); "
+        "p-h-test image: not compared (live image not readable via botocraft); "
         "will release r/p:1.0.0"
     ]
 

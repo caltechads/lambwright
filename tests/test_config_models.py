@@ -77,7 +77,7 @@ def test_function_spec_repr_hides_image_and_environment():
 
     spec = FunctionSpec(
         name="a",
-        function_name="p-test-a",
+        function_name="p-a-test",
         image="reg/app:SENTINEL-image",
         command=["h"],
         description="d",
@@ -88,7 +88,7 @@ def test_function_spec_repr_hides_image_and_environment():
     )
     text = repr(spec)
     assert "SENTINEL" not in text
-    assert "p-test-a" in text
+    assert "p-a-test" in text
     assert spec.image == "reg/app:SENTINEL-image"
 
 

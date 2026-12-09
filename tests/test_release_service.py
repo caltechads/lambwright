@@ -75,7 +75,7 @@ class FakeGateway:
 
 SPEC = FunctionSpec(
     name="hello",
-    function_name="p-test-hello",
+    function_name="p-hello-test",
     image="r/p:1.0.0",
     command=["p.functions.hello.handler"],
     description="d",
@@ -118,7 +118,7 @@ def pre_svc(gw, *, exists=True, present=True, status="Successful"):
 
 def test_missing_shell_blocks_release_before_any_lambda_write():
     gw = FakeGateway()
-    with pytest.raises(PreflightError, match="p-test-hello"):
+    with pytest.raises(PreflightError, match="p-hello-test"):
         pre_svc(gw, exists=False).release(SPEC)
     assert gw.calls == []
 
@@ -142,7 +142,7 @@ def test_all_errors_listed_together():
     service = pre_svc(gw, exists=False, present=False)
     with pytest.raises(PreflightError) as info:
         service.release(SPEC)
-    assert "p-test-hello" in str(info.value)
+    assert "p-hello-test" in str(info.value)
     assert "r/p:1.0.0" in str(info.value)
 
 
@@ -173,7 +173,7 @@ def test_expect_live_mismatch_writes_nothing():
 
 def test_gradual_promote_shifts_then_clears_routing():
     gw = FakeGateway()
-    svc(gw).promote("p-test-hello", "3", steps=[10, 50, 100])
+    svc(gw).promote("p-hello-test", "3", steps=[10, 50, 100])
     assert gw.calls == [
         ("alias", "2", {"3": 0.1}),
         ("alias", "2", {"3": 0.5}),

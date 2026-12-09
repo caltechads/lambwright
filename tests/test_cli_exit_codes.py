@@ -50,7 +50,7 @@ def test_preflight_failure_exits_2_and_names_every_failing_check(
     result = runner.invoke(cli, [command, "test", "--config", write(tmp_path)])
     assert result.exit_code == 2  # noqa: PLR2004
     text = result.output + errors.getvalue()
-    assert "app-test-a" in text
+    assert "app-a-test" in text
     assert "reg/app:1.0.0" in text
 
 

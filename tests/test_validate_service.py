@@ -33,7 +33,7 @@ def make(env=None, terraform=False, fn=None):
 class ShellGateway:
     """Read-only Lambda fake; any mutating method would be an AttributeError."""
 
-    def __init__(self, existing=(), aliases=("app-test-a",), extra=()):
+    def __init__(self, existing=(), aliases=("app-a-test",), extra=()):
         self.existing = set(existing)
         self.aliases = set(aliases)
         self.extra = list(extra)
@@ -115,26 +115,30 @@ def test_no_terraform_placeholder_makes_no_s3_call():
 def test_missing_shell_is_an_error():
     gw = ShellGateway(existing=[])
     probs = ValidateService(gateway=gw).check(make(), "test", "1.0.0", shells=True)
-    assert any("app-test-a" in p.message for p in errors(probs))
+    assert any("app-a-test" in p.message for p in errors(probs))
 
 
 def test_missing_live_alias_is_an_error():
-    gw = ShellGateway(existing=["app-test-a"], aliases=())
+    gw = ShellGateway(existing=["app-a-test"], aliases=())
     probs = ValidateService(gateway=gw).check(make(), "test", "1.0.0", shells=True)
     assert any("live" in p.message for p in errors(probs))
 
 
 def test_unlisted_live_function_is_a_warning_only():
-    gw = ShellGateway(existing=["app-test-a"], extra=["app-test-old", "other-x"])
+    gw = ShellGateway(
+        existing=["app-a-test"],
+        extra=["app-old-test", "app-old-prod", "other-x-test"],
+    )
     probs = ValidateService(gateway=gw).check(make(), "test", "1.0.0", shells=True)
     assert not errors(probs)
     assert [p.level for p in probs] == ["warning"]
-    assert "app-test-old" in probs[0].message
-    assert ("list", "app-test-") in gw.calls
+    assert "app-old-test" in probs[0].message
+    assert ("list", "app-") in gw.calls
+    assert "app-old-prod" not in probs[0].message
 
 
 def test_validate_makes_no_mutating_call():
-    gw = ShellGateway(existing=["app-test-a"])
+    gw = ShellGateway(existing=["app-a-test"])
     ValidateService(gateway=gw).check(make(), "test", "1.0.0", shells=True)
     assert {c[0] for c in gw.calls} <= {"exists", "alias", "list"}
 
@@ -164,7 +168,7 @@ def test_validation_error_does_not_echo_values():
     with pytest.raises(ValidationError) as caught:
         FunctionSpec(
             name="a",
-            function_name="app-test-a",
+            function_name="app-a-test",
             image="r/app:1",
             command=["h"],
             description="d",
@@ -177,3 +181,14 @@ def test_validation_error_does_not_echo_values():
     text = validation_locations(caught.value)
     assert "memory" in text
     assert "s3cr3t-value" not in text
+
+
+def test_in_aws_warning_matches_project_prefix_and_environment_suffix():
+    gw = ShellGateway(
+        existing=["app-a-test"],
+        extra=["app-other-test", "app-other-prod", "unrelated-a-test"],
+    )
+    probs = ValidateService(gateway=gw).check(make(), "test", "1.0.0", shells=True)
+    assert [p.message for p in probs] == [
+        "app-other-test is in AWS but not in the file"
+    ]

@@ -285,7 +285,7 @@ def test_release_works_when_config_has_no_secrets_section(
     cfg = write(tmp_path, files={".env.test": "WHO=x\n"})
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
     assert result.exit_code == 0, everything(result, errors)
-    assert lambda_fake.instances[0].environments == {"app-test-a": {}}
+    assert lambda_fake.instances[0].environments == {"app-a-test": {}}
 
 
 def test_release_uses_function_env_files_layer(
@@ -301,12 +301,12 @@ def test_release_uses_function_env_files_layer(
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
     assert result.exit_code == 0, everything(result, errors)
     envs = lambda_fake.instances[0].environments
-    assert envs["app-test-a"] == {
+    assert envs["app-a-test"] == {
         "WHO": "from-a",
         "SHARED": "ssm:/app/test/SHARED:1",
         "TOKEN": "ssm:/app/test/a/TOKEN:1",
     }
-    assert envs["app-test-b"] == {
+    assert envs["app-b-test"] == {
         "WHO": "from-b",
         "SHARED": "ssm:/app/test/SHARED:1",
         "TOKEN": "ssm:/app/test/b/TOKEN:1",
@@ -323,7 +323,7 @@ def test_environment_layer_alone_without_function_files(
     )
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
     assert result.exit_code == 0, everything(result, errors)
-    assert lambda_fake.instances[0].environments["app-test-a"] == {"WHO": "environment"}
+    assert lambda_fake.instances[0].environments["app-a-test"] == {"WHO": "environment"}
 
 
 def test_no_env_files_and_env_reference_fails_naming_the_key(
@@ -466,7 +466,7 @@ def test_release_needs_no_env_file_when_only_secrets_reference_env(
     cfg = secret_only_no_env_file(tmp_path)
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
     assert result.exit_code == 0, everything(result, errors)
-    assert lambda_fake.instances[0].environments["app-test-a"] == {
+    assert lambda_fake.instances[0].environments["app-a-test"] == {
         "DB_PASSWORD": "ssm:/app/test/DB_PASSWORD:1"
     }
 

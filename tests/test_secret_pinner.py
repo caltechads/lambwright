@@ -13,7 +13,7 @@ from tests.fakes import FakeParameterGateway
 def make_spec(environment: dict[str, str]) -> FunctionSpec:
     return FunctionSpec(
         name="hello",
-        function_name="p-test-hello",
+        function_name="p-hello-test",
         image="r/p:1.0.0",
         command=["p.functions.hello.handler"],
         description="d",

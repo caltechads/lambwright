@@ -23,7 +23,7 @@ from lambwright.services.preflight import (
 
 SPEC = FunctionSpec(
     name="h",
-    function_name="p-test-h",
+    function_name="p-h-test",
     image="r/p:1.0.0",
     command=["p.functions.h.handler"],
     description="d",
@@ -77,7 +77,7 @@ def test_each_check_reports_an_error():
     )
     problems = pf.run(SPEC)
     assert [p.level for p in problems] == ["error", "error", "error"]
-    assert "p-test-h" in problems[0].message
+    assert "p-h-test" in problems[0].message
     assert "r/p:1.0.0" in problems[1].message
     assert "in progress" in problems[2].message
 
@@ -165,14 +165,14 @@ def test_update_status_reads_last_update_status(session):
 
     g = BotocraftGateway.__new__(BotocraftGateway)
     g._fns = LambdaFunction.objects.using(session)
-    cfg = {"FunctionName": "p-test-h", "LastUpdateStatus": "InProgress"}
+    cfg = {"FunctionName": "p-h-test", "LastUpdateStatus": "InProgress"}
     with Stubber(g._fns.client) as stub:
         stub.add_response(
             "get_function_configuration",
             cfg,
-            {"FunctionName": "p-test-h"},
+            {"FunctionName": "p-h-test"},
         )
-        assert g.update_status("p-test-h") == "InProgress"
+        assert g.update_status("p-h-test") == "InProgress"
 
 
 def test_parse_ecr_image_accepts_slashed_repository():

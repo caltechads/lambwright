@@ -16,7 +16,7 @@ from lambwright.services.gateway import BotocraftGateway
 
 SPEC = FunctionSpec(
     name="h",
-    function_name="p-test-h",
+    function_name="p-h-test",
     image="r/p:1",
     command=["p.functions.h.handler"],
     description="d",
@@ -48,7 +48,7 @@ def test_update_configuration_sends_only_owned_fields(gw):
             "update_function_configuration",
             {"FunctionName": SPEC.function_name},
             {
-                "FunctionName": "p-test-h",
+                "FunctionName": "p-h-test",
                 "Description": "d",
                 "MemorySize": 256,
                 "Timeout": 30,
@@ -91,24 +91,24 @@ def test_function_exists_true(gw):
     with Stubber(gw._fns.client) as stub:
         stub.add_response(
             "get_function_configuration",
-            {"FunctionName": "p-test-h"},
-            {"FunctionName": "p-test-h"},
+            {"FunctionName": "p-h-test"},
+            {"FunctionName": "p-h-test"},
         )
-        assert gw.function_exists("p-test-h") is True
+        assert gw.function_exists("p-h-test") is True
         stub.assert_no_pending_responses()
 
 
 def test_function_exists_false_on_not_found(gw):
     with Stubber(gw._fns.client) as stub:
         stub.add_client_error("get_function_configuration", "ResourceNotFoundException")
-        assert gw.function_exists("p-test-h") is False
+        assert gw.function_exists("p-h-test") is False
 
 
 def test_function_exists_reraises_other_errors(gw):
     with Stubber(gw._fns.client) as stub:
         stub.add_client_error("get_function_configuration", "AccessDeniedException")
         with pytest.raises(ClientError):
-            gw.function_exists("p-test-h")
+            gw.function_exists("p-h-test")
 
 
 def test_list_function_names_pages_and_filters_prefix(gw):
@@ -116,17 +116,27 @@ def test_list_function_names_pages_and_filters_prefix(gw):
         stub.add_response(
             "list_functions",
             {
-                "Functions": [{"FunctionName": "p-test-b"}, {"FunctionName": "x-1"}],
+                "Functions": [{"FunctionName": "p-b-test"}, {"FunctionName": "x-1"}],
                 "NextMarker": "m",
             },
             {},
         )
         stub.add_response(
             "list_functions",
-            {"Functions": [{"FunctionName": "p-test-a"}, {"FunctionName": "p-prod-c"}]},
+            {
+                "Functions": [
+                    {"FunctionName": "p-a-test"},
+                    {"FunctionName": "p-c-prod"},
+                    {"FunctionName": "q-d-test"},
+                ]
+            },
             {"Marker": "m"},
         )
-        assert gw.list_function_names("p-test-") == ["p-test-a", "p-test-b"]
+        assert gw.list_function_names("p-") == [
+            "p-a-test",
+            "p-b-test",
+            "p-c-prod",
+        ]
         stub.assert_no_pending_responses()
 
 
@@ -134,11 +144,11 @@ def test_missing_alias_is_lookup_error(gw):
     with Stubber(gw._aliases.client) as stub:
         stub.add_client_error("get_alias", "ResourceNotFoundException")
         with pytest.raises(LookupError, match="alias live does not exist"):
-            gw.get_alias("p-test-h", "live")
+            gw.get_alias("p-h-test", "live")
 
 
 def test_other_alias_error_is_reraised(gw):
     with Stubber(gw._aliases.client) as stub:
         stub.add_client_error("get_alias", "AccessDeniedException")
         with pytest.raises(ClientError):
-            gw.get_alias("p-test-h", "live")
+            gw.get_alias("p-h-test", "live")

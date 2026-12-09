@@ -93,7 +93,7 @@ def test_plan_missing_shell_exits_2_without_crash(runner, tmp_path, monkeypatch)
     patch(monkeypatch, exists=False)
     result = runner.invoke(cli, ["plan", "test", "--config", write(tmp_path)])
     assert result.exit_code == 2
-    assert "app-test-a" in result.output
+    assert "app-a-test" in result.output
 
 
 def test_plan_does_not_print_sensitive_value(runner, tmp_path, monkeypatch):
@@ -163,7 +163,7 @@ def test_status_missing_alias_exits_nonzero(runner, tmp_path, monkeypatch):
     patch(monkeypatch)
 
     def missing(self, n, a):
-        raise LookupError("alias live does not exist on app-test-a")
+        raise LookupError("alias live does not exist on app-a-test")
 
     Gw.get_alias = missing
     try:

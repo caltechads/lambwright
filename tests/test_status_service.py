@@ -11,7 +11,7 @@ from lambwright.services.status_service import FunctionStatus, StatusService
 
 SPEC = FunctionSpec(
     name="h",
-    function_name="p-test-h",
+    function_name="p-h-test",
     image="r/p:1.0.0",
     command=["x"],
     description="d",
@@ -51,7 +51,7 @@ class ReadOnlyGateway:
 
 def test_status_reports_live_version_and_routing():
     [st] = StatusService(ReadOnlyGateway()).status([SPEC])
-    assert st == FunctionStatus("p-test-h", "3", {"4": 0.1}, "r/p:0.9", st.versions)
+    assert st == FunctionStatus("p-h-test", "3", {"4": 0.1}, "r/p:0.9", st.versions)
 
 
 def test_status_routing_empty_when_none():

@@ -297,7 +297,7 @@ class FunctionSpec(BaseModel):
     """One Function for one Environment, ready to apply."""
 
     name: str
-    #: The Lambda function name: ``<project>-<environment>-<name>`` unless overridden.
+    #: The Lambda function name: ``<project>-<function>-<environment>``.
     function_name: str
     #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
     image: str = Field(repr=False)

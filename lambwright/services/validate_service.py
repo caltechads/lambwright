@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
-from lambwright.services.config_loader import function_name, resolve
+from lambwright.services.config_loader import resolve
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -279,11 +279,11 @@ class ValidateService:
                 self._gateway.get_alias(name, "live")
             except LookupError:
                 problems.append(Problem("error", f"{name} has no live Alias"))
-        prefix = function_name(config.project, environment, "")
+        suffix = f"-{environment}"
         known = {s.function_name for s in specs}
         problems.extend(
             Problem("warning", f"{n} is in AWS but not in the file")
-            for n in self._gateway.list_function_names(prefix)
-            if n not in known
+            for n in self._gateway.list_function_names(f"{config.project}-")
+            if n.endswith(suffix) and n not in known
         )
         return problems
