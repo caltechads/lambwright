@@ -244,8 +244,9 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     Raises:
         ConfigurationError: If the Environment or a Function is unknown, the
             composed function name is not one AWS Lambda accepts (checked first,
-            before any Env file or statefile is read), a placeholder has no value, the Image has no tag, or a ``secrets:``
-            section is unusable, or an Env file that is needed cannot be read.
+            before any Env file or statefile is read), a placeholder has no
+            value, the Image has no tag, a ``secrets:`` section is unusable, or
+            an Env file that is needed cannot be read.
 
     """
     if environment not in config.environments:

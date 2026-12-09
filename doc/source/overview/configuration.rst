@@ -26,7 +26,9 @@ The project, Function and Environment names together must keep
 ``<project>-<function>-<environment>`` at most 64 characters and use only letters,
 digits, hyphens and underscores, because that is the Lambda function name and AWS Lambda
 accepts nothing else. No part may be empty. Lambwright stops with exit 2 before any AWS
-call, and ``lambwright validate`` reports every Function that breaks the rule.
+call, and ``lambwright validate`` reports every Function that breaks the rule. When a
+name rule fails, ``validate`` reports the name problems first; its other config checks
+run once the names are fixed.
 
 Terraform Values
 ^^^^^^^^^^^^^^^^

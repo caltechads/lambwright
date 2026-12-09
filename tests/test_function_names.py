@@ -38,7 +38,7 @@ def test_65_characters_fails_with_length_and_limit():
     assert f"p-{function}-test" in problem
 
 
-@pytest.mark.parametrize("char", [" ", ".", "/", ":", "@", "é"])
+@pytest.mark.parametrize("char", [" ", ".", "/", ":", "@", "é", "\n", "٣"])
 def test_illegal_character_is_reported_with_its_part(char):
     (problem,) = check_function_name("proj", f"a{char}b", "test")
     assert repr(char) in problem
