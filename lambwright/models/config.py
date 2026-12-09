@@ -50,13 +50,14 @@ class EnvironmentSpec(BaseModel):
     #: Env file layers applied to every Function in this Environment.
     env_files: list[str] = Field(default_factory=list)
 
+    #: Accept a single path as a one-item list.
     _env_files_list = field_validator("env_files", mode="before")(_string_to_list)
 
 
 class SecretEntry(BaseModel):
     """One secret: a reference to a local value, and an optional KMS key."""
 
-    # Never echo the rejected input: it may be a literal secret.
+    #: Pydantic settings; never echo rejected input, which may be a literal secret.
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     #: Exactly one ``${env.NAME}`` reference.
@@ -90,6 +91,7 @@ class SecretEntry(BaseModel):
 class SecretsBlock(BaseModel):
     """A ``secrets:`` mapping: ``default_kms_key_arn`` plus secret entries."""
 
+    #: Pydantic settings.
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     #: KMS key used by entries without their own ``kms_key_arn``.
@@ -177,6 +179,7 @@ class FunctionOverride(BaseModel):
 class FunctionConfig(FunctionOverride):
     """One Function as written in the file."""
 
+    #: Pydantic settings.
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     memory: int = Field(default=256, ge=128, le=10240)
@@ -190,6 +193,7 @@ class FunctionConfig(FunctionOverride):
     #: Per-Environment overrides, keyed by Environment name.
     per_environment_overrides: dict[str, FunctionOverride] = Field(default_factory=dict)
 
+    #: Accept a single path as a one-item list.
     _env_files_list = field_validator("env_files", mode="before")(_string_to_list)
 
 
@@ -274,13 +278,16 @@ class Config(BaseModel):
 class SecretSpec(BaseModel):
     """One secret for one Function and Environment, ready to apply."""
 
+    #: Pydantic settings.
     model_config = ConfigDict(frozen=True)
 
     #: The last part of ``path``; also the injected environment variable name.
     name: str
+    #: ``project`` (one Parameter for every Function) or ``function``.
     scope: Literal["project", "function"]
-    #: Secrets Manager path.
+    #: SSM Parameter Store path.
     path: str
+    #: The KMS key that encrypts the Parameter.
     kms_key_arn: str
     #: Environment key in the local env source that supplies the value.
     env_key: str
@@ -301,6 +308,7 @@ class FunctionSpec(BaseModel):
     ephemeral_storage: int
     #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
     environment: dict[str, str] = Field(repr=False)
+    #: The Secrets this Function gets, each injected as ``ssm:<path>``.
     secrets: list[SecretSpec] = Field(default_factory=list)
 
     def settings(self) -> dict[str, Any]:

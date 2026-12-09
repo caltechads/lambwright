@@ -42,6 +42,7 @@ class SecretDeclarations:
         Args:
             config: The loaded file.
             environment: The Environment name.
+            version: The project version, for ``${version}`` in a KMS key ARN.
             lookups: Answers ``${terraform.X}`` in KMS key ARNs.
 
         """
@@ -140,7 +141,7 @@ class SecretDeclarations:
 
     def _path(self, key: str, function: str | None) -> str:
         """
-        Build a Secret's Secrets Manager path.
+        Build a Secret's Parameter Store path.
 
         Args:
             key: The Secret's name.
