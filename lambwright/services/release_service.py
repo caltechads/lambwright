@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from lambwright.models.config import FunctionSpec
     from lambwright.services.gateway import LambdaGateway
     from lambwright.services.preflight import Preflight
+    from lambwright.services.secret_pinner import SecretPinner
 
 #: The Alias that Triggers target.
 LIVE = "live"
@@ -42,16 +43,18 @@ class ReleaseService:
         sleep: Used between gradual Steps; replaceable in tests.
         preflight: Checks run before a Release writes anything; ``None`` skips them.
         redact: Masks sensitive Lookup values in every message the service emits.
+        pinner: Pins ``ssm:`` references to current versions; ``None`` skips pinning.
 
     """
 
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917
         self,
         gateway: LambdaGateway,
         progress: Callable[[str], None] = lambda _: None,
         sleep: Callable[[float], None] = time.sleep,
         preflight: Preflight | None = None,
         redact: Callable[[str], str] = str,
+        pinner: SecretPinner | None = None,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
@@ -59,6 +62,8 @@ class ReleaseService:
         self._redact = redact
         self._sleep = sleep
         self._preflight = preflight
+        #: Pins ``ssm:`` references at Release; ``None`` skips pinning.
+        self._pinner = pinner
 
     def _say(self, text: str) -> None:
         """
@@ -96,12 +101,15 @@ class ReleaseService:
 
         Raises:
             ConflictError: If ``expect_live`` does not match.
-            ReleaseError: If Preflight finds errors, or the Function or its ``live``
-                Alias is missing.
+            ReleaseError: If a Secret parameter is missing, or the Function or its
+                ``live`` Alias is missing.
+            PreflightError: If Preflight finds errors.
 
         """
         name = spec.function_name
         self._run_preflight(spec)
+        if self._pinner is not None:
+            spec = self._pinner.pin(spec)
         try:
             previous = self._gw.get_alias(name, LIVE).version
         except LookupError as exc:

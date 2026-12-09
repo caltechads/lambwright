@@ -208,3 +208,37 @@ def test_resolve_fills_placeholders_and_overrides():
     assert p.memory == 512 and t.memory == 256
     with pytest.raises(ConfigurationError):
         resolve(cfg, "test", "1.2.3", env_file={"TOKEN": "s"}, only=["nope"])
+
+
+def test_release_pins_before_any_lambda_call():
+    from lambwright.services.secret_pinner import SecretPinner
+    from tests.fakes import FakeParameterGateway
+
+    gw = FakeGateway()
+    spec = SPEC.model_copy(update={"environment": {"X": "ssm:/p/test/missing"}})
+    service = ReleaseService(
+        gw, pinner=SecretPinner(FakeParameterGateway()), sleep=lambda _: None
+    )
+    with pytest.raises(ReleaseError, match="/p/test/missing"):
+        service.release(spec)
+    assert gw.calls == []
+
+
+def test_release_sends_pinned_environment():
+    from lambwright.services.secret_pinner import SecretPinner
+    from tests.fakes import FakeParameterGateway
+
+    params = FakeParameterGateway()
+    params.put("/p/test/db", "v", "arn")
+    sent: list[dict[str, str]] = []
+
+    class Recording(FakeGateway):
+        def update_configuration(self, spec):
+            sent.append(dict(spec.environment))
+            super().update_configuration(spec)
+
+    spec = SPEC.model_copy(update={"environment": {"DB": "ssm:/p/test/db", "A": "b"}})
+    ReleaseService(
+        Recording(), pinner=SecretPinner(params), sleep=lambda _: None
+    ).release(spec)
+    assert sent == [{"DB": "ssm:/p/test/db:1", "A": "b"}]
