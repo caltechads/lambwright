@@ -1,7 +1,7 @@
 ADR 0005: Secret scope, explicit KMS key, and layered Env files
 ================================================================
 
-Status: accepted in the design session, not yet implemented. It amends ADR 0003
+Status: accepted in the design session; implemented in 0.2.0 (unreleased). It amends ADR 0003
 (the KMS key is named in the config, not found by alias) and settles the spec's
 open item on the Env file's naming and location. Placeholders are defined in
 :doc:`0006-declared-terraform-lookups-and-lambwright-replacements`.
