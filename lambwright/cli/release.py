@@ -14,7 +14,8 @@ from lambwright.exc import (
     ReleaseTimeout,
 )
 from lambwright.services.config_loader import load_config, resolve
-from lambwright.services.gateway import BotocraftGateway
+from lambwright.services.gateway import BotocraftGateway, BotocraftStateGateway
+from lambwright.services.lookups import TerraformLookups
 from lambwright.services.release_service import ReleaseService
 
 from .cli import cli
@@ -97,11 +98,17 @@ def _context(
 ):
     path = Path(config_file)
     config = load_config(path)
+    lookups = (
+        TerraformLookups(config.terraform, BotocraftStateGateway())
+        if config.terraform
+        else None
+    )
     specs = resolve(
         config,
         environment,
         _project_version(path.resolve().parent),
         _parse_env_file(Path(env_file) if env_file else None),
+        lookups,
         only=list(only) or None,
     )
     env = config.environments[environment]

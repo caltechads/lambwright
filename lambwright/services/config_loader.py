@@ -14,17 +14,83 @@ from lambwright.services.replacements import ReplacementValues
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from lambwright.services.lookups import LookupValues, TerraformLookups
+
 #: ``${name}`` or ``${env.NAME}``.
 _PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
 
 
-def _replace(text: str, values: dict[str, str]) -> str:
+class _LazyState:
+    """
+    Reads the statefile on the first ``${terraform.X}`` and no sooner.
+
+    Args:
+        config: The loaded file.
+        lookups: Reads the statefile, if any.
+        replacements: Replacements for the statefile URL.
+
+    """
+
+    def __init__(
+        self,
+        config: Config,
+        lookups: TerraformLookups | None,
+        replacements: dict[str, str],
+    ) -> None:
+        """Hold the collaborators; read nothing."""
+        self._declared = config.terraform is not None
+        self._lookups = lookups
+        self._replacements = replacements
+        self._values: LookupValues | None = None
+
+    def get(self, name: str) -> str:
+        """
+        Return one Lookup, reading the state if this is the first.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        Returns:
+            The Lookup as text.
+
+        Raises:
+            ConfigurationError: If there is no ``terraform:`` block or the
+                Lookup cannot be resolved.
+
+        """
+        if not self._declared or self._lookups is None:
+            msg = "no terraform block declared"
+            raise ConfigurationError(msg)
+        if self._values is None:
+            self._values = self._lookups.load(self._replacements)
+        return self._values.get(name)
+
+    def redact(self, text: str) -> str:
+        """
+        Mask sensitive values in ``text``.
+
+        Args:
+            text: Any text that may contain Lookup values.
+
+        Returns:
+            The text with sensitive values masked.
+
+        """
+        return self._values.redact(text) if self._values else text
+
+
+def _replace(
+    text: str,
+    values: dict[str, str],
+    state: _LazyState | None = None,
+) -> str:
     """
     Fill ``${...}`` placeholders in one string.
 
     Args:
         text: A value from the file.
         values: Replacements keyed by placeholder name.
+        state: Source of ``${terraform.X}`` values.
 
     Returns:
         The text with every placeholder filled.
@@ -38,6 +104,11 @@ def _replace(text: str, values: dict[str, str]) -> str:
 
     def fill(match: re.Match[str]) -> str:
         key = match.group(1)
+        if key.startswith("terraform.") and key not in values:
+            if state is None:
+                msg = "no terraform block declared"
+                raise ConfigurationError(msg)
+            return state.get(key[10:])
         if key not in values:
             if key.startswith("lookup."):
                 msg = f"${{{key}}} is not a namespace; use ${{terraform.{key[7:]}}}"
@@ -58,24 +129,25 @@ def _replace(text: str, values: dict[str, str]) -> str:
     return _PLACEHOLDER.sub(fill, text)
 
 
-def _walk(node: Any, values: dict[str, str]) -> Any:
+def _walk(node: Any, values: dict[str, str], state: _LazyState | None = None) -> Any:
     """
     Fill placeholders in every string under ``node``.
 
     Args:
         node: Parsed YAML.
         values: Replacements keyed by placeholder name.
+        state: Source of ``${terraform.X}`` values.
 
     Returns:
         The same structure with placeholders filled.
 
     """
     if isinstance(node, str):
-        return _replace(node, values)
+        return _replace(node, values, state)
     if isinstance(node, dict):
-        return {k: _walk(v, values) for k, v in node.items()}
+        return {k: _walk(v, values, state) for k, v in node.items()}
     if isinstance(node, list):
-        return [_walk(v, values) for v in node]
+        return [_walk(v, values, state) for v in node]
     return node
 
 
@@ -110,6 +182,7 @@ def resolve(
     environment: str,
     version: str,
     env_file: dict[str, str] | None = None,
+    lookups: TerraformLookups | None = None,
     *,
     only: list[str] | None = None,
 ) -> list[FunctionSpec]:
@@ -121,6 +194,8 @@ def resolve(
         environment: Environment name, a key of ``config.environments``.
         version: The project version; becomes the Image tag.
         env_file: Values for ``${env.X}``.
+        lookups: Reads the statefile for ``${terraform.X}``; read only when a
+            placeholder uses it.
         only: Restrict to these Function names.
 
     Returns:
@@ -140,10 +215,11 @@ def resolve(
         raise ConfigurationError(msg)
     replacements = ReplacementValues(config.project, environment, version)
     env_values = {f"env.{k}": v for k, v in (env_file or {}).items()}
-    image = _replace(config.image, {**replacements.values(), **env_values})
+    state = _LazyState(config, lookups, replacements.values())
+    image = _replace(config.image, {**replacements.values(), **env_values}, state)
     tail = image.rsplit("/", 1)[-1]
     if ":" not in tail or tail.endswith((":", ":latest")):
-        msg = f"image {image!r} must have a tag that is not latest"
+        msg = f"image {state.redact(image)!r} must have a tag that is not latest"
         raise ConfigurationError(msg)
     specs = []
     for name, fn in config.functions.items():
@@ -153,7 +229,7 @@ def resolve(
         override = fn.per_environment_overrides.get(environment)
         if override:
             merged.update(override.model_dump(exclude_none=True))
-        merged = _walk(merged, {**replacements.values(name), **env_values})
+        merged = _walk(merged, {**replacements.values(name), **env_values}, state)
         specs.append(
             FunctionSpec(
                 name=name,
