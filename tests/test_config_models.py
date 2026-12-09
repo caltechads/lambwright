@@ -156,6 +156,73 @@ def test_rejected_literal_value_is_not_in_the_error_message(bad):
     assert "hunter2" not in str(exc.value)
 
 
+#: A distinctive marker that a rejected entry must never echo back.
+LEAK_MARK = "ZQXMARK-9f3c"
+#: A distinctive non-string value.
+LEAK_INT = 987654321
+
+#: Secret entries of the wrong type, each carrying a marker.
+BAD_TYPED = {
+    "entry-kms-list": {
+        "secrets": {
+            "default_kms_key_arn": "arn:k",
+            "A": {"value": "${env.X}", "kms_key_arn": [LEAK_MARK]},
+        }
+    },
+    "entry-kms-dict": {
+        "secrets": {
+            "default_kms_key_arn": "arn:k",
+            "A": {"value": "${env.X}", "kms_key_arn": {"k": LEAK_MARK}},
+        }
+    },
+    "project-default-kms-list": {
+        "secrets": {"default_kms_key_arn": [LEAK_MARK], "A": "${env.X}"}
+    },
+    "function-default-kms-dict": {
+        "functions": {
+            "hello": {
+                "secrets": {"default_kms_key_arn": {"k": LEAK_MARK}, "A": "${env.X}"}
+            }
+        }
+    },
+    "value-list": {
+        "secrets": {"default_kms_key_arn": "arn:k", "A": {"value": [LEAK_MARK]}}
+    },
+    "value-dict": {
+        "secrets": {"default_kms_key_arn": "arn:k", "A": {"value": {"k": LEAK_MARK}}}
+    },
+    "bare-value-list": {"secrets": {"default_kms_key_arn": "arn:k", "A": [LEAK_MARK]}},
+    "value-int": {
+        "secrets": {"default_kms_key_arn": "arn:k", "A": {"value": LEAK_INT}}
+    },
+    "function-value-dict": {
+        "functions": {
+            "hello": {
+                "secrets": {
+                    "default_kms_key_arn": "arn:k",
+                    "A": {"value": {"k": LEAK_MARK}},
+                }
+            }
+        }
+    },
+}
+
+
+@pytest.mark.parametrize("extra", list(BAD_TYPED.values()), ids=list(BAD_TYPED))
+def test_rejected_non_string_kms_key_or_value_is_not_in_the_error_message(extra):
+    with pytest.raises(ValidationError) as exc:
+        make(**extra)
+    errors = exc.value.errors()
+    # Control: the marker did reach the rejected field, so its absence below counts.
+    assert any(
+        LEAK_MARK in repr(e.get("input")) or str(LEAK_INT) in repr(e.get("input"))
+        for e in errors
+    )
+    for text in (str(exc.value), repr([(e["loc"], e["msg"]) for e in errors])):
+        assert LEAK_MARK not in text
+        assert str(LEAK_INT) not in text
+
+
 def test_function_secrets_and_env_files_parse():
     cfg = make(
         functions={

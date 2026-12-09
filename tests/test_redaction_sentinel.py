@@ -729,3 +729,48 @@ def test_validate_masks_an_env_value_in_the_image_error(
     assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
     assert "must have a tag" in result.output
     assert (ENV_SENTINEL in _everything(seen)) is not masked
+
+
+#: Every command that resolves the file through ``_build_specs`` (not ``validate``).
+RESOLVING = {
+    **{name: argv for name, argv in COMMANDS.items() if argv[0] != "validate"},
+    "secrets-sync": ["secrets", "sync", "test", "--function", "a", "--output"],
+}
+
+
+@pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
+@pytest.mark.parametrize("command", sorted(RESOLVING))
+def test_resolve_error_masks_an_env_value_in_every_command(  # noqa: PLR0913
+    runner, tmp_path, monkeypatch, consoles, command, verbose
+):
+    """The Image error echoes the Env value; no command may print it."""
+    monkeypatch.setitem(ENV_PLACES, "bad-image", (BAD_IMAGE, {"X": "ok"}))
+    argv = RESOLVING[command]
+    if argv[-1] == "--output":
+        argv = [*argv, str(tmp_path / "local.env")]
+    args = (["--verbose"] if verbose else []) + argv
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="bad-image", args=args, gateway=FakeGateway, params=_stored(None),
+    )  # fmt: skip
+    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert "must have a tag" in _everything(seen)
+    assert ENV_SENTINEL not in _everything(seen)
+
+
+@pytest.mark.parametrize("command", ["plan", "secrets-diff"])
+def test_resolve_error_control_shows_the_env_value_without_the_mask(
+    runner, tmp_path, monkeypatch, consoles, command
+):
+    """Positive control: without the Env mask the Image error carries the value."""
+    from lambwright.services import env_files
+
+    monkeypatch.setattr(env_files.FunctionEnvValues, "redact", lambda self, t: t)
+    monkeypatch.setitem(ENV_PLACES, "bad-image", (BAD_IMAGE, {"X": "ok"}))
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="bad-image", args=RESOLVING[command], gateway=FakeGateway,
+        params=_stored(None),
+    )  # fmt: skip
+    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert ENV_SENTINEL in _everything(seen)
