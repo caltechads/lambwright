@@ -25,7 +25,6 @@ from lambwright.services.status_service import StatusService
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-
 from .cli import cli
 from .options import EXIT_CONFIG, _apply, _build_specs, _common, _Redactor, _run
 
@@ -140,9 +139,10 @@ def status(ctx, environment, config_file, only):
         gateway = BotocraftGateway(env.profile, env.region)
         rows = StatusService(gateway).status(resolved.specs)
         if ctx.obj.get("output") == "json":
-            # Mask the raw values before json.dumps escapes them.
+            # Mask every string before json.dumps escapes it; masking the
+            # dumped text again could corrupt numbers and break the JSON.
             masked = _mask_strings([asdict(r) for r in rows], redactor.mask)
-            click.echo(redactor.mask(json.dumps(masked)))
+            click.echo(json.dumps(masked))
             return
         for row in rows:
             routing = ", ".join(f"{v}={w}" for v, w in row.routing.items()) or "-"

@@ -9,7 +9,12 @@ import pytest
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, SecretSpec
-from lambwright.services.env_files import EnvFileLayers, EnvValues, FunctionEnvValues
+from lambwright.services.env_files import (
+    EnvFileLayers,
+    EnvValues,
+    FunctionEnvValues,
+    consumed_keys,
+)
 from lambwright.services.replacements import ReplacementValues
 
 REPL = ReplacementValues("proj", "prod", "1.2.3").values("fn")
@@ -174,7 +179,10 @@ def test_layers_redact_the_union_of_every_loaded_value(tmp_path: Path) -> None:
     (tmp_path / ".env.test").write_text("E=env-value\n")
     (tmp_path / "a.env").write_text("K=abc\n")
     (tmp_path / "b.env").write_text("K=abcdef\n")
-    cfg = config({"a": {"env_files": "a.env"}, "b": {"env_files": "b.env"}})
+    uses = {"environment": {"E": "${env.E}", "K": "${env.K}"}}
+    cfg = config(
+        {"a": {"env_files": "a.env", **uses}, "b": {"env_files": "b.env", **uses}}
+    )
     layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
     assert layers.redact("abcdef") == "abcdef"  # nothing loaded yet
     layers.for_function("a")
@@ -186,3 +194,42 @@ def test_env_values_is_its_own_source() -> None:
     env = EnvValues({"A": "1"}, {})
     assert env.for_function("x") is env
     assert env.for_function(None) is env
+
+
+def test_consumed_keys_are_every_env_reference_in_the_file() -> None:
+    cfg = Config.model_validate(
+        {
+            "project": "app",
+            "package": "app",
+            "image": "reg/app:${env.TAG}",
+            "environments": {"test": {"profile": "p"}},
+            "secrets": {"default_kms_key_arn": KMS, "S": "${env.SECRET}"},
+            "functions": {
+                "a": {
+                    "environment": {"X": "${env.X}-${env.Y}"},
+                    "secrets": {"T": "${env.FN_SECRET}"},
+                    "per_environment_overrides": {
+                        "test": {"description": "${env.DESC}"}
+                    },
+                }
+            },
+        }
+    )
+    assert consumed_keys(cfg) == {"TAG", "SECRET", "X", "Y", "FN_SECRET", "DESC"}
+
+
+def test_unreferenced_short_values_are_never_masked(tmp_path: Path) -> None:
+    (tmp_path / ".env.test").write_text("DEBUG=1\nFLAG=true\nREGION=us-west-2\n")
+    layers = FunctionEnvValues(config({"a": {}}), "test", "1.0", tmp_path)
+    layers.for_function("a")
+    text = 'live=2 routing={"3": 0.1} flag=true region us-west-2'
+    assert layers.redact(text) == text
+
+
+def test_a_consumed_short_secret_is_still_masked(tmp_path: Path) -> None:
+    """Positive control: a consumed value is masked however short it is."""
+    (tmp_path / ".env.test").write_text("PIN=42\nDEBUG=1\n")
+    cfg = config({"a": {}}, secrets={"default_kms_key_arn": KMS, "P": "${env.PIN}"})
+    layers = FunctionEnvValues(cfg, "test", "1.0", tmp_path)
+    layers.for_function("a")
+    assert layers.redact("pin 42 debug 1") == "pin *** debug 1"

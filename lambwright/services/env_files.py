@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
@@ -15,6 +16,28 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Mapping, Sequence
 
     from lambwright.models.config import Config, SecretSpec
+
+
+#: A ``${env.NAME}`` reference; group 1 is ``NAME``.
+_ENV_REFERENCE = re.compile(r"\$\{env\.([A-Za-z_][A-Za-z0-9_]*)\}")
+
+
+def consumed_keys(config: Config) -> frozenset[str]:
+    """
+    Name the Env keys the file uses: every ``${env.NAME}`` anywhere in it.
+
+    That covers the Image, every Function's settings and per-Environment
+    overrides, and every Secret's value (always one ``${env.NAME}``).  Keys an
+    Env file defines but the file never references are not consumed.
+
+    Args:
+        config: The loaded file.
+
+    Returns:
+        The ``NAME`` of every ``${env.NAME}``.
+
+    """
+    return frozenset(_ENV_REFERENCE.findall(config.model_dump_json()))
 
 
 def mask_values(text: str, values: Iterable[str]) -> str:
@@ -191,7 +214,7 @@ class FunctionEnvValues:
 
     A Function's files are the Environment's ``env_files`` followed by its own
     ``env_files``; a later file wins.  Each Function's files are read once, on
-    first use, and every value read is kept so :meth:`redact` can mask them all.
+    first use, and kept so :meth:`redact` can mask the values the file uses.
 
     Args:
         config: The loaded file.
@@ -224,6 +247,8 @@ class FunctionEnvValues:
         self._files = EnvFileLayers(base_dir)
         #: What each Function (``None``: the Environment alone) has read so far.
         self._loaded: dict[str | None, EnvValues] = {}
+        #: The Env keys the file references; only their values are masked.
+        self._consumed = consumed_keys(config)
 
     def for_function(self, name: str | None) -> EnvValues:
         """
@@ -278,17 +303,29 @@ class FunctionEnvValues:
 
     def redact(self, text: str) -> str:
         """
-        Mask every value read so far, by any Function.
+        Mask the values of every consumed key read so far, by any Function.
+
+        Only keys the file references (``${env.NAME}`` in the Image, a
+        Function, or a Secret) are masked, so an unrelated ``DEBUG=1`` never
+        turns every ``1`` in the output into ``***``.  A consumed value is
+        masked however short it is, because it may be a Secret; a very short
+        one can therefore mask unrelated text too.  An empty value is skipped.
 
         Args:
             text: Any text that may contain a value.
 
         Returns:
-            The text with every non-empty value replaced by ``***``.
+            The text with every consumed, non-empty value replaced by ``***``.
 
         """
         return mask_values(
-            text, (v for env in self._loaded.values() for v in env.values.values())
+            text,
+            (
+                value
+                for env in self._loaded.values()
+                for key, value in env.values.items()
+                if key in self._consumed
+            ),
         )
 
 

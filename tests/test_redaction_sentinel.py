@@ -631,3 +631,101 @@ def test_env_file_value_is_masked_in_successful_output(
     assert result.exit_code == 0, _everything(seen)
     assert "reg/app:***" in _everything(seen)
     assert ENV_SENTINEL not in _everything(seen)
+
+
+# --- unrelated Env values leave output alone -----------------------------------
+
+
+class RoutedGateway(FakeGateway):
+    """Live is 2 with 10% on 3, so the output holds ``1``, ``0.1`` and digits."""
+
+    def get_alias(self, name, alias):
+        return AliasState("2", routing={"3": 0.1})
+
+    def list_versions(self, name):
+        return ["1", "2", "3"]
+
+
+def _write_unrelated(tmp_path):
+    """A config that references no Env key; its Env file holds short values."""
+    raw = {
+        "project": "app",
+        "package": "app",
+        "image": "reg/app:1.0.0",
+        "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
+        "functions": {"a": {"environment": {"X": "ok"}}},
+    }
+    (tmp_path / ".env.test").write_text("DEBUG=1\nFLAG=true\nNAME=test\n")
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
+    return str(tmp_path / "lambwright.yml")
+
+
+def _run_unrelated(runner, tmp_path, monkeypatch, args):
+    _patch_gateways(
+        monkeypatch, FakeStateGateway(), RoutedGateway, TagOkEcr, _stored(None)
+    )
+    return runner.invoke(cli, [*args, "--config", _write_unrelated(tmp_path)])
+
+
+def test_unrelated_env_values_leave_status_text_alone(runner, tmp_path, monkeypatch):
+    result = _run_unrelated(runner, tmp_path, monkeypatch, ["status", "test"])
+    assert result.exit_code == 0, result.output
+    assert result.output.strip() == (
+        "app-test-a: live=2 routing=3=0.1 image=reg/app:1.0.0 versions=1,2,3"
+    )
+
+
+def test_unrelated_env_values_leave_status_json_valid(runner, tmp_path, monkeypatch):
+    result = _run_unrelated(
+        runner, tmp_path, monkeypatch, ["--output", "json", "status", "test"]
+    )
+    assert result.exit_code == 0, result.output
+    [row] = json.loads(result.output)
+    assert row["routing"] == {"3": 0.1}
+    assert row["versions"] == ["1", "2", "3"]
+    assert "***" not in result.output
+
+
+def test_unrelated_env_values_leave_plan_output_alone(
+    runner, tmp_path, monkeypatch, consoles
+):
+    result = _run_unrelated(runner, tmp_path, monkeypatch, ["plan", "test"])
+    assert result.exit_code == 0, result.output
+    # plan always hides environment values; the numbers must survive.
+    assert "app-test-a: memory: 128 -> 256" in result.output
+    assert "app-test-a: timeout: 3 -> 30" in result.output
+
+
+def test_unrelated_env_values_leave_release_output_alone(
+    runner, tmp_path, monkeypatch, consoles
+):
+    result = _run_unrelated(runner, tmp_path, monkeypatch, ["release", "test"])
+    assert result.exit_code == 0, result.output
+    text = result.output + consoles[0].getvalue() + consoles[1].getvalue()
+    assert "app-test-a: update code -> reg/app:1.0.0" in text
+    assert "***" not in text
+
+
+#: The Image has no ``:``, so resolving it fails with a message that echoes it.
+BAD_IMAGE = "reg/app${env.TOK}"
+
+
+@pytest.mark.parametrize("masked", [True, False], ids=["masked", "control"])
+def test_validate_masks_an_env_value_in_the_image_error(
+    runner, tmp_path, monkeypatch, consoles, masked
+):
+    """Without the Env mask in ``validate`` (control) the value is printed."""
+    from lambwright.services import env_files
+
+    if not masked:
+        monkeypatch.setattr(env_files.FunctionEnvValues, "redact", lambda self, t: t)
+    monkeypatch.setitem(ENV_PLACES, "bad-image", (BAD_IMAGE, {"X": "ok"}))
+    result, seen = _invoke_env(
+        runner, tmp_path, monkeypatch, consoles,
+        place="bad-image", args=["validate", "test"], gateway=FakeGateway,
+        params=_stored(None),
+    )  # fmt: skip
+    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert "must have a tag" in result.output
+    assert (ENV_SENTINEL in _everything(seen)) is not masked
