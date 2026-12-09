@@ -19,6 +19,15 @@ command names it (default ``lambwright.yml``). ``lambwright schema`` prints its
 JSON Schema. See :doc:`/overview/ownership` for what Terraform owns and what
 lambwright owns.
 
+Names
+^^^^^
+
+The project, Function and Environment names together must keep
+``<project>-<function>-<environment>`` at most 64 characters and use only letters,
+digits, hyphens and underscores, because that is the Lambda function name and AWS Lambda
+accepts nothing else. No part may be empty. Lambwright stops with exit 2 before any AWS
+call, and ``lambwright validate`` reports every Function that breaks the rule.
+
 Terraform Values
 ^^^^^^^^^^^^^^^^
 

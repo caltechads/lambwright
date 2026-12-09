@@ -5,7 +5,7 @@ Lambwright releases, promotes and demotes AWS Lambda container Functions, and ow
 ## Language
 
 **Function**:
-A Lambda function that runs an **Image**; its handler is chosen by the image command. Found by its name `<project>-<function>-<environment>`.
+A Lambda function that runs an **Image**; its handler is chosen by the image command. Found by its name `<project>-<function>-<environment>`, which AWS Lambda limits to 64 characters of letters, digits, hyphens and underscores.
 _Avoid_: Lambda (as a noun for one function), service
 
 **Image**:
