@@ -1,0 +1,32 @@
+ADR 0007: Releases use image tags, not digests
+==============================================
+
+Status: accepted in the design session, not yet implemented. It changes the draft in
+``docs/spec/v1.md``, which had the Release resolve the tag to an ECR digest.
+
+Decision
+--------
+
+A Release sends the Image reference as ``<repository>:<tag>``, where the tag is the project
+version from ``pyproject.toml``. Preflight checks that the tag exists in ECR. Lambwright
+does not resolve a digest, and does not send ``<repository>@sha256:...``.
+
+Considered
+----------
+
+- **Resolving the tag to a digest** and updating the Function with it: immune to a tag being
+  moved between the check and the update. A digest cannot be read by a person, so ``plan``
+  and ``status`` output and the Version descriptions would show hashes instead of the
+  version a person released.
+
+Consequences
+------------
+
+- Every Release, ``plan`` and ``status`` line shows the project version, which is what
+  people look for.
+- An Image stays the same only while its ECR tag does. That depends on tag immutability on
+  the repository, a Terraform setting. Lambwright does not check it. A warning when a
+  repository is mutable is an open question, not a decision.
+- Lambda still pins the image it resolved when it updates the Function. The resolved
+  digest is reported on the Function's code (``ResolvedImageUri``) if it is ever needed;
+  this has not been checked against AWS here.

@@ -17,7 +17,7 @@ The placeholder Function and its `live` **Alias** that Terraform creates so that
 _Avoid_: Stub, skeleton
 
 **Version**:
-An immutable Lambda snapshot of a Function: one Image digest plus its complete configuration (command, memory, timeout, ephemeral storage, environment).
+An immutable Lambda snapshot of a Function: one Image (the tag as Lambda resolved it when the Version was published) plus its complete configuration (command, memory, timeout, ephemeral storage, environment).
 _Avoid_: Revision, build, deployment
 
 **Alias**:
@@ -47,7 +47,7 @@ One traffic split in a gradual **Promote** (for example 90/10). Lambda allows tw
 _Avoid_: Stage, phase, canary (as a noun)
 
 **Secret**:
-A sensitive SecureString in Parameter Store, never in Terraform code or state or in a Function's configuration. It is encrypted with a KMS key named in the config and lives at one **Scope**. The Env files hold the value, and `lambwright secrets` is the only command that writes it. A Release stores `ssm:<path>:<n>` (the parameter's current version) on the new Version, so every Version keeps the exact Secret values it was released with. Rotating a Secret needs a Release.
+A sensitive SecureString in Parameter Store, never in Terraform code or state or in a Function's configuration. It is encrypted with a KMS key named in the config (`default_kms_key_arn`, or a more specific override) and lives at one **Scope**. Each Secret is injected into the Function's environment under the last part of its path, so it is named once. The Env files hold the value, and `lambwright secrets` is the only command that writes it. A Release stores `ssm:<path>:<n>` (the parameter's current version) on the new Version, so every Version keeps the exact Secret values it was released with. Rotating a Secret needs a Release.
 _Avoid_: Credential, password, config value
 
 **Scope**:
@@ -61,7 +61,7 @@ A local, git-ignored file of `KEY=value` lines that supplies values referenced a
 The Terraform state, read-only, that records the values Terraform produced for a workspace. Lambwright reads it and never writes or applies it.
 
 **Lookup**:
-A named value taken from a **Statefile** output, such as the ECR repository URL, and referred to elsewhere in the config. Only declared lookups are read; a sensitive output is shown as `***`.
+A named value taken from a **Statefile** output, such as the ECR repository URL, declared under `terraform.lookups` and referred to elsewhere in the config as `${terraform.NAME}`. Only declared lookups resolve; a sensitive output is shown as `***`. A project has one statefile, named explicitly (ADR 0006).
 _Avoid_: Output (when meaning the config name)
 
 **Trigger**:
