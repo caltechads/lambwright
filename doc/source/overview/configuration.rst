@@ -47,7 +47,7 @@ outputs the file may use:
 - The state is read once, and only when a ``${terraform.NAME}`` is used. A
   configuration with no such placeholder needs no S3 access.
 - A sensitive output is printed as ``***`` in every message.
-- A list or map output used inside text is an error. Strings, numbers and
+- A list, map or null output used inside text is an error. Strings, numbers and
   booleans are used as text.
 
 Lambwright reads the state and never writes it.
@@ -55,7 +55,7 @@ Lambwright reads the state and never writes it.
 Replacements
 ^^^^^^^^^^^^
 
-Besides ``${env.X}`` (values from the Env files) and ``${terraform.NAME}``, the file
+Besides ``${env.X}`` (values from the file given with ``--env-file``) and ``${terraform.NAME}``, the file
 can use:
 
 - ``${lambwright.project}``, ``${lambwright.environment}`` and
@@ -65,7 +65,8 @@ can use:
 - the bare ``${environment}`` and ``${version}`` as aliases.
 
 An unknown ``${lambwright.x}`` is an error that lists the known names.
-``${env.*}`` and ``${terraform.*}`` are not replaced inside ``env_files`` paths.
+``env_files:`` and ``secrets:`` (ADR 0005) are planned and are not available in 0.2.0:
+the configuration rejects them, and ``${env.X}`` comes only from ``--env-file``.
 
 Per-Environment Overrides
 ^^^^^^^^^^^^^^^^^^^^^^^^^
@@ -82,15 +83,19 @@ A Function's settings that differ for one Environment go under
           prod:
             memory: 512
 
-``per_environment_overrides`` cannot override ``env_files`` or ``secrets``.
+``per_environment_overrides`` takes only Function settings such as ``memory``,
+``timeout`` and ``environment``. When ``env_files`` and ``secrets`` are added they will
+not be overridable there.
 
 Images
 ^^^^^^
 
 ``image`` must be
 ``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``.
-Releases use tags, not digests (ADR 0007), so a digest, an untagged reference
-or an image that is not in ECR is rejected.
+Releases use tags, not digests (ADR 0007). Loading the file rejects an image with no tag
+or with the tag ``latest``. The Preflight tag check in ``plan`` and ``release`` rejects a
+digest, an untagged reference, a non-ECR host, or a tag not found in ECR; ``validate``
+does not check the ECR format.
 
 Configuration Methods
 ---------------------

@@ -29,10 +29,10 @@ Enhancements
 Upgrade notes
 ^^^^^^^^^^^^^
 
-- Rename a Function's ``environments:`` to ``per_environment_overrides:``. It cannot
-  override ``env_files`` or ``secrets``.
+- Rename a Function's ``environments:`` to ``per_environment_overrides:``.
 - ``image`` must be ``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``.
-  Digests, untagged references and non-ECR images are rejected (ADR 0007).
+  ``plan`` and ``release`` reject digests, untagged references and non-ECR images in the
+  Preflight tag check (ADR 0007); loading the file rejects a missing or ``latest`` tag.
 - The ECR tag check needs the IAM permission ``ecr:BatchGetImage`` and looks in the
   session's own registry, so an image in another account's registry may be reported
   missing.

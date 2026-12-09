@@ -52,9 +52,10 @@ Common options available for all commands:
 Project Commands
 ----------------
 
-These commands read ``lambwright.yml`` for one Environment. They share the options
-``--config`` (default ``lambwright.yml``) and ``--env-file`` (a ``KEY=value`` file
-for ``${env.X}``). ``plan``, ``status`` and ``release`` also take ``--function``
+These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status`` and
+``release`` take an Environment and share the options ``--config`` (default
+``lambwright.yml``) and ``--env-file`` (a ``KEY=value`` file for ``${env.X}``).
+``schema`` takes neither. ``plan``, ``status`` and ``release`` also take ``--function``
 (repeatable) to limit the Functions. Exit codes: 0 ok, 1 failure, 2 bad
 configuration or a failed check, 3 timeout, 4 conflict.
 

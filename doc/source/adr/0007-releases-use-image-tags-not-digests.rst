@@ -10,7 +10,7 @@ Decision
 A Release sends the Image reference as ``<repository>:<tag>``, where the tag is the project
 version from ``pyproject.toml``. The reference must be
 ``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``; a digest, an
-untagged reference or a non-ECR host is rejected. Preflight checks that the tag exists in ECR. Lambwright
+untagged reference or a non-ECR host is rejected by the Preflight tag check. Preflight checks that the tag exists in ECR. Lambwright
 does not resolve a digest, and does not send ``<repository>@sha256:...``.
 
 Considered
