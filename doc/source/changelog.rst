@@ -28,7 +28,32 @@ Enhancements
   ``${lambwright.function}`` (inside a Function only) and ``${lambwright.version}``, with
   the bare ``${environment}`` and ``${version}`` as aliases.
 - Add ``lambwright validate ENVIRONMENT`` with ``--config``,
-  ``--terraform`` and ``--shells``. It exits 0, or 2 if there are errors.
+  ``--shells``. It exits 0, or 2 if there are errors.
+- Placeholders can stand in for typed values. A Function setting accepts a literal, which
+  is validated when the file loads (``memory: 99999`` fails at once), or a string that
+  holds ``${...}``, which is validated after it is filled, through the same models. A
+  ``${terraform.X}`` that is the whole value of a setting may be a list, a map or null
+  where the field's type accepts it. Every other placeholder (``${env.X}``,
+  ``${lambwright.X}``, a scalar output, a placeholder inside longer text) gives text that
+  is converted to the field's type. A list or map inside longer text is an error, a null
+  output means "not set", and a flow list or map that contains ``${`` must be quoted in
+  YAML.
+- ``lambwright validate`` reads the Terraform state whenever the Environment uses
+  ``${terraform.X}``, so every value is checked and AWS access is needed. The
+  ``--terraform`` option and the ``<terraform.X>`` stand-in are removed (there is no
+  offline mode). If the state cannot be read, ``validate`` prints only that error, which
+  names the statefile, the profile and region, the reason and one thing to check.
+- **Behaviour change:** a ``per_environment_overrides`` entry now merges its ``environment``
+  into the Function's, key by key, instead of replacing the whole map. A base variable
+  that an override used to drop now stays; write ``KEY: ~`` in the override to remove it.
+- Refuse at load time a placeholder where a literal is needed before the state can be
+  read: ``project``, any mapping key, ``environments.*``, the ``terraform:`` block and
+  ``env_files`` paths (which take ``${lambwright.*}`` only). The message names the field
+  and says why.
+- Validation errors are now one line per field, naming the field path and the
+  placeholder that filled it, and never the value, whether resolved or literal.
+- Describe every model field and generate the project-file reference from the models
+  (``autodoc_pydantic``).
 - Add ``lambwright schema``, which prints the JSON Schema for ``lambwright.yml``.
 - Add ``lambwright plan ENVIRONMENT``, a read-only preview of a Release. Environment
   changes are listed by key with values shown as ``***``. The live image cannot be

@@ -57,8 +57,8 @@ open as a reference for how the pieces fit together.
         per_environment_overrides:
           prod:
             memory: 512
-            environment:
-              LOG_LEVEL: WARNING
+            environment:                       # merged into the map above
+              LOG_LEVEL: WARNING               # replaces LOG_LEVEL; ENVIRONMENT stays
 
 Top-level keys
 --------------
@@ -95,12 +95,32 @@ is ``<project>-<function>-<environment>`` (see `Names`_). A Function takes:
     functions:
       hello:
         memory: 256
+        environment:
+          LOG_LEVEL: INFO
+          FEATURE_X: "on"
         per_environment_overrides:
           prod:
             memory: 512
+            environment:
+              LOG_LEVEL: WARNING     # replaces the base value
+              FEATURE_X: ~           # removes FEATURE_X for prod
 
 .. autopydantic_model:: lambwright.models.functions.FunctionOverride
    :noindex:
+
+An override **merges** the ``environment`` map into the Function's, key by key: the
+override's variables are added to the base ones and replace a base variable of the
+same name. A base variable the override does not mention stays. Write ``KEY: ~`` (a
+literal null) in the override to remove a variable for that Environment. Every other
+setting (``memory``, ``timeout``, ``handler`` and so on) is replaced by the override,
+and a setting the override leaves out or sets to null keeps the base value. In the
+example above, ``prod`` gets ``memory: 512`` and ``LOG_LEVEL: WARNING``, and no
+``FEATURE_X``.
+
+.. versionchanged:: 0.2.0
+   An override's ``environment`` used to replace the whole map. It now merges, so a
+   base variable that an override used to drop stays unless the override removes it
+   with ``KEY: ~``.
 
 Secrets, in the project and in a Function, are written as a ``secrets:`` mapping
 (see :doc:`/overview/secrets`):
@@ -172,14 +192,8 @@ The ``terraform:`` block takes:
   configuration with no such placeholder needs no S3 access.
 - A sensitive output is printed as ``***`` in every message.
 - A string, number or boolean output is used as text. A list, map or null output is
-  an error for now, because no Function setting takes one yet.
-
-.. note::
-
-   **Planned.** Settings that take lists, such as VPC subnet and security group IDs,
-   will accept a list output when the placeholder is the whole value of the setting:
-   any output that fits the setting's type will be accepted, as deployfish does.
-   Inside a longer text a list or map will stay an error.
+  accepted only as the **whole value** of a setting that can hold it; see `Typed
+  placeholders`_.
 
 Lambwright reads the state and never writes it.
 
@@ -225,11 +239,98 @@ The ``lambwright.yml`` file itself
       error elsewhere.
     - An unknown ``${lambwright.x}`` is an error that lists the known names.
 
+Where a placeholder is replaced
+    Only in the values of a Function's settings and of its overrides, in ``image``,
+    in ``terraform.statefile`` and ``env_files`` paths (``${lambwright.*}`` only), and
+    in a Secret's KMS key. Never in a mapping key, and never in ``project`` or
+    ``environments``. Replacement is a single pass: a substituted value is never
+    expanded again, so an ``${env.X}`` value such as ``Hello ${name}`` is kept as
+    written, and there is no escape syntax.
+
+Typed placeholders
+------------------
+
+A Function setting is validated when the file loads. A literal is checked at once, so
+``memory: 99999`` fails as soon as the file is read. A value that holds a placeholder
+cannot be checked until the placeholder has a value, so it is checked after the
+placeholders are filled, against the same rules. A placeholder can stand in for a
+typed value (a number, a list, a map) in every Function setting and in
+``per_environment_overrides``: ``description``, ``handler``, ``memory``, ``timeout``,
+``ephemeral_storage``, the ``environment`` map as a whole and each of its values.
+
+What a placeholder produces:
+
+- A ``${terraform.X}`` that is the **whole value** (the entire YAML value is exactly
+  that one placeholder) may be a list, a map or null where the field's type accepts it,
+  for example ``security_groups: ${terraform.security_groups}`` or
+  ``environment: ${terraform.env_map}``.
+- Every other placeholder produces text: a string, number or boolean Terraform output,
+  every ``${env.X}``, every ``${lambwright.X}``, and any placeholder with other text
+  around it. Text is then converted to the field's type (``"256"`` becomes ``256``).
+  The conversion is generous: ``"256.0"`` is accepted for an integer, and ``yes``,
+  ``on`` and ``1`` for a boolean.
+- A list or map output used inside longer text is an error that names the output.
+- An element of a list must be a single value. A list or map placeholder inside a
+  list is an error and is never spliced in.
+- A string, number or boolean inside a Terraform list or map becomes text in the same
+  way, so ``{"PORT": 5432}`` is a valid ``environment`` map. A null inside a list or
+  map from Terraform is an error that names the output and the key or position.
+- A **null** output means "not set", the same as leaving the key out, for a Function
+  setting. A setting with a default uses it; a required one (``handler``) is an error
+  that names the placeholder and the output; in an override it means no override. A
+  Terraform null that fills one variable of an ``environment`` map is an error, in the
+  base and in an override; only a literal ``KEY: ~`` in an override removes a
+  variable. A null in a Secret's ``kms_key_arn`` or ``default_kms_key_arn`` is always
+  an error.
+- The value must be exactly one placeholder: a block scalar (``|``) ends in a newline,
+  so it is text. In YAML, a flow list or map that contains ``${`` must be quoted
+  (``["${terraform.a}", sg-1]``), because the unquoted form is not valid YAML.
+
+``${env.*}`` and ``${lambwright.*}`` are always text, so a list or a map can come only
+from Terraform.
+
+The order is fixed: fill the placeholders of the base and of the override, merge the
+two, add the injected Secrets, then check for a name clash. A Secret never silently
+overwrites a variable, including one that came from a Terraform map.
+
+Load-time refusals
+^^^^^^^^^^^^^^^^^^
+
+Some values are needed before the Terraform state can be read, so they must be literal
+(or use ``${lambwright.*}`` only). The file is refused when it loads, with a message
+that names the field and says why, when a placeholder appears in:
+
+- ``project``, and every mapping key (a Function name, an ``environment`` variable
+  name, a Secret key, a ``lookups`` name and so on);
+- ``environments.*``: ``profile`` and ``region`` take no ``${terraform.*}``, and
+  ``env_files`` paths take ``${lambwright.*}`` only;
+- the ``terraform:`` block: ``statefile`` takes ``${lambwright.*}`` only; ``profile``
+  and ``region`` take no ``${terraform.*}``; and a Function's ``env_files`` paths take
+  ``${lambwright.*}`` only.
+
+A Secret's ``kms_key_arn`` and ``default_kms_key_arn`` still take ``${terraform.X}``,
+as text.
+
+Validation errors
+^^^^^^^^^^^^^^^^^
+
+A value that fails validation is reported as one line per field. It names the field
+path, what was wrong and the placeholder that filled it, for example
+``functions.hello.memory: expected an integer, got text, from ${env.MEMORY}``. When the
+placeholder is in an override, the path says so
+(``functions.hello.per_environment_overrides.prod.memory``). No value is printed,
+whether resolved or literal, because an ``${env.X}`` value may be a secret.
+
 Images
 ------
 
 ``image`` must be
 ``<12-digit account>.dkr.ecr.<region>.amazonaws.com[.cn]/<repository>:<tag>``.
+The image takes text placeholders only: ``${env.*}`` from the Environment's Env files,
+a string, number or boolean ``${terraform.*}`` output, and every ``${lambwright.*}``
+except ``${lambwright.function}``, since the image is shared by every Function. A
+list, map or null output is an error.
+
 Releases use tags, not digests (ADR 0007). Loading the file rejects an image with no
 tag or with the tag ``latest``. The Preflight tag check in ``plan`` and ``release``
 rejects a digest, an untagged reference, a non-ECR host, or a tag not found in ECR;

@@ -64,6 +64,10 @@ The Terraform state, read-only, that records the values Terraform produced for a
 A named value taken from a **Statefile** output, such as the ECR repository URL, declared under `terraform.lookups` and referred to elsewhere in the config as `${terraform.NAME}`. Only declared lookups resolve; a sensitive output is shown as `***`. A project has one statefile, named explicitly (ADR 0006).
 _Avoid_: Output (when meaning the config name)
 
+**Typed placeholder**:
+A `${...}` in a Function setting that can stand in for a typed value, not only for text. A `${terraform.X}` that is the whole value of a setting may be a list, a map or null where the field's type accepts it (`security_groups: ${terraform.security_groups}`); every other placeholder (`${env.X}`, `${lambwright.X}`, a scalar output, a placeholder inside longer text) gives text that is converted to the field's type. A literal is validated when the file loads; a placeholder is validated after it is filled, through the same models, and an error names the field and the placeholder, never the value. A null output means "not set" (ADR 0008).
+_Avoid_: Template, variable
+
 **Trigger**:
 A source (schedule, queue, URL) that invokes a Function through **Live**. Declared in Terraform, never by lambwright.
 

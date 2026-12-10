@@ -11,6 +11,7 @@ Models
 .. automodule:: lambwright.models.config
     :members:
     :undoc-members:
+    :exclude-members: SecretsBlock, SecretSpec
     :show-inheritance:
 
 .. automodule:: lambwright.models.environments

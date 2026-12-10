@@ -84,8 +84,23 @@ Resolves every placeholder for the Environment and prints each problem as
 ``error`` or ``warning``, or ``ok``. It exits 2 if there is any error.
 
 - When the Environment uses ``${terraform.X}``, the statefile is always read and
-  the declared Lookups are checked, so AWS access is needed. If the state cannot
-  be read, or lacks an output, that is the only problem printed.
+  every value is checked, so AWS access is needed. There is no offline mode: the
+  ``--terraform`` option and the ``<terraform.X>`` stand-in are gone. A file with no
+  ``${terraform.X}`` needs no S3 access, and ``schema`` needs none.
+- If the state cannot be read, ``validate`` prints that error and nothing else; any
+  other problem found in the same run is dropped, so the state message is not lost
+  among them. The error names the statefile and the Environment it was built for, the
+  profile and region used and the setting they came from, a reason in plain words
+  (a profile that is not configured, missing or expired credentials, a missing
+  bucket, access denied, a file that is not a Terraform state, or an output that is
+  not in the state) and one thing to check. It never prints a credential or any part
+  of the object. For a missing output it lists the names of the outputs the state has,
+  closest first, and no value. S3 answers a missing key with "access denied" when the
+  caller lacks ``s3:ListBucket``, so those two share one message that names both
+  causes.
+- A value that fails validation is printed as one line per field, naming the field
+  and the placeholder that filled it, never the value (see
+  :doc:`/overview/project_file`).
 - ``--shells`` checks that each Function's Shell and ``live`` Alias exist in AWS, and
   warns about Functions in AWS that the file does not list.
 

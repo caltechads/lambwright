@@ -1,7 +1,7 @@
 ADR 0008: Placeholders can stand in for typed values, and validate reads the state
 ==================================================================================
 
-Status: proposed in the design session; not yet implemented. It amends
+Status: accepted; implemented in 0.2.0 (unreleased). It amends
 :doc:`0006-declared-terraform-lookups-and-lambwright-replacements` (a list, map or null
 Terraform output was an error wherever it was used) and changes what ``validate`` reads.
 
