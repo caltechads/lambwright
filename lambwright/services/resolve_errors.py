@@ -267,8 +267,11 @@ def _reason(chosen: _FieldError) -> str:
     if kind in _BOUNDS:
         return _bound(kind, ctx)
     if kind in {"value_error", "assertion_error"}:
-        # A lambwright validator's own message, written to name fields, never
-        # to echo the value it rejected.
+        # A lambwright validator's own message.  Every validator in
+        # ``lambwright.models`` words it from field paths, key names and
+        # constants only, never the rejected value (pinned by
+        # ``test_own_validators_never_echo_the_rejected_value``); a new
+        # validator must keep to that.
         return str(ctx.get("error", _GENERIC))
     return _GENERIC
 

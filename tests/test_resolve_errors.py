@@ -180,3 +180,59 @@ def test_load_config_literal_override_out_of_range_names_the_override(tmp_path):
         f"{path} is invalid: "
         "functions.hello.per_environment_overrides.prod.memory: at most 10240"
     )
+
+
+#: Files that reach each ``value_error`` site of lambwright's own validators
+#: with the sentinel as the rejected value.
+VALUE_ERROR_SITES = {
+    "statefile": {"terraform": {"statefile": f"s3://{SENTINEL}"}},
+    "secret-value": {
+        "secrets": {"default_kms_key_arn": "arn:aws:kms:k", "TOKEN": SENTINEL}
+    },
+    "literal-guard": {
+        "environments": {"prod": {"profile": f"{SENTINEL}${{terraform.x}}"}},
+        "terraform": {"statefile": "s3://b/k"},
+    },
+    "placeholder-branch": {"functions": {"hello": {"memory": SENTINEL}}},
+}
+
+
+@pytest.mark.parametrize("site", sorted(VALUE_ERROR_SITES))
+def test_own_validators_never_echo_the_rejected_value(tmp_path, site):
+    raw = {
+        "project": "app",
+        "image": "reg/app:1",
+        "environments": {"prod": {"profile": "p"}},
+        "functions": {"hello": {}},
+        **VALUE_ERROR_SITES[site],
+    }
+    path = tmp_path / "lambwright.yml"
+    path.write_text(yaml.safe_dump(configured(raw)))
+    with pytest.raises(ConfigurationError) as caught:
+        load_config(path)
+    assert SENTINEL not in str(caught.value)
+
+
+def test_bad_statefile_names_what_was_expected(tmp_path):
+    raw = configured(
+        {
+            "project": "app",
+            "image": "reg/app:1",
+            "environments": {"prod": {"profile": "p"}},
+            "functions": {"hello": {}},
+            "terraform": {"statefile": f"s3://{SENTINEL}"},
+        }
+    )
+    path = tmp_path / "lambwright.yml"
+    path.write_text(yaml.safe_dump(raw))
+    with pytest.raises(ConfigurationError) as caught:
+        load_config(path)
+    assert str(caught.value) == (
+        f"{path} is invalid: terraform.statefile: "
+        "statefile must be s3://<bucket>/<key> with a bucket and a key"
+    )
+
+
+def test_resolved_text_with_braces_is_not_echoed():
+    text = _resolve_error({"memory": "${env.M}"}, {"env.M": f"{SENTINEL}${{x}}"})
+    assert SENTINEL not in text

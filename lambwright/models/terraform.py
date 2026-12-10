@@ -39,7 +39,8 @@ class TerraformConfig(BaseModel):
         """
         bucket, _, key = value.removeprefix("s3://").partition("/")
         if not value.startswith("s3://") or not bucket or not key:
-            msg = f"statefile must be s3://<bucket>/<key>, got {value!r}"
+            # Never echo ``value``: no value from the file is printed.
+            msg = "statefile must be s3://<bucket>/<key> with a bucket and a key"
             raise ValueError(msg)
         return value
 
