@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any
 
 import yaml
@@ -13,6 +12,7 @@ from lambwright.services.function_names import (
     require_function_name,
     require_project_name,
 )
+from lambwright.services.placeholders import replace_text
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
@@ -20,9 +20,6 @@ if TYPE_CHECKING:
 
     from lambwright.services.env_files import EnvSource
     from lambwright.services.lookups import LookupReader, Lookups
-
-#: ``${name}`` or ``${env.NAME}``.
-_PLACEHOLDER = re.compile(r"\$\{([A-Za-z_][A-Za-z0-9_.]*)\}")
 
 
 class _LazyState:
@@ -114,56 +111,6 @@ class _LazyState:
         return self._values.redact(text) if self._values else text
 
 
-def _replace(
-    text: str,
-    values: dict[str, str],
-    state: LookupReader | None = None,
-) -> str:
-    """
-    Fill ``${...}`` placeholders in one string.
-
-    Args:
-        text: A value from the file.
-        values: Replacements keyed by placeholder name.
-        state: Source of ``${terraform.X}`` values.
-
-    Returns:
-        The text with every placeholder filled.
-
-    Raises:
-        ConfigurationError: If a placeholder has no value, names an unknown
-            ``lambwright.*`` value, or uses the ``lookup.`` namespace (use
-            ``${terraform.X}``).
-
-    """
-
-    def fill(match: re.Match[str]) -> str:
-        key = match.group(1)
-        if key.startswith("terraform.") and key not in values:
-            if state is None:
-                msg = "no terraform block declared"
-                raise ConfigurationError(msg)
-            return state.get(key[10:])
-        if key not in values:
-            if key.startswith("lookup."):
-                msg = f"${{{key}}} is not a namespace; use ${{terraform.{key[7:]}}}"
-                raise ConfigurationError(msg)
-            if key.startswith("lambwright."):
-                known = sorted(
-                    k for k in ReplacementValues("", "", "").values("") if "." in k
-                )
-                if key == "lambwright.function":
-                    msg = "${lambwright.function} is only valid inside a function"
-                else:
-                    msg = f"unknown ${{{key}}}; known: {', '.join(known)}"
-                raise ConfigurationError(msg)
-            msg = f"no value for ${{{key}}}"
-            raise ConfigurationError(msg)
-        return values[key]
-
-    return _PLACEHOLDER.sub(fill, text)
-
-
 def _walk(node: Any, values: dict[str, str], state: LookupReader | None = None) -> Any:
     """
     Fill placeholders in every string under ``node``.
@@ -178,7 +125,7 @@ def _walk(node: Any, values: dict[str, str], state: LookupReader | None = None) 
 
     """
     if isinstance(node, str):
-        return _replace(node, values, state)
+        return replace_text(node, values, state)
     if isinstance(node, dict):
         return {k: _walk(v, values, state) for k, v in node.items()}
     if isinstance(node, list):
@@ -346,7 +293,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     replacements = ReplacementValues(config.project, environment, version)
     state = _LazyState(config, lookups, replacements.values())
     image_env = _env_placeholders(env, None) if "${env." in config.image else {}
-    image = _replace(config.image, {**replacements.values(), **image_env}, state)
+    image = replace_text(config.image, {**replacements.values(), **image_env}, state)
     tail = image.rsplit("/", 1)[-1]
     if ":" not in tail or tail.endswith((":", ":latest")):
         msg = f"image {state.redact(image)!r} must have a tag that is not latest"

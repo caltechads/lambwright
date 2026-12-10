@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Literal
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import SecretSpec
-from lambwright.services.config_loader import _replace
+from lambwright.services.placeholders import replace_text
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
@@ -185,7 +185,7 @@ class SecretDeclarations:
             function = None
         assert arn is not None  # noqa: S101  (checked in __init__)
         try:
-            return _replace(arn, self._replacements.values(function), self._lookups)
+            return replace_text(arn, self._replacements.values(function), self._lookups)
         except ConfigurationError as exc:
             msg = f"kms key of secret {key!r}: {exc}"
             raise ConfigurationError(msg) from None

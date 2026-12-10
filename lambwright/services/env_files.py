@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Protocol
 
 from lambwright.exc import ConfigurationError
-from lambwright.services.config_loader import _replace
+from lambwright.services.placeholders import replace_text
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
@@ -206,7 +206,7 @@ class EnvFileLayers:
 
         """
         try:
-            filled = _replace(raw, dict(replacements))
+            filled = replace_text(raw, dict(replacements))
         except ConfigurationError as exc:
             msg = f"Env file path {raw!r}: {exc}"
             raise ConfigurationError(msg) from exc
