@@ -177,7 +177,7 @@ class PlaceholderResolver:
         if isinstance(value, dict | list):
             if in_list:
                 raise ConfigurationError(_ELEMENT_MESSAGE)
-            return self._stringify(value, name, "")
+            return self._stringify(value, name, path, "")
         if value is None:
             if in_list:
                 raise ConfigurationError(_ELEMENT_MESSAGE)
@@ -214,13 +214,14 @@ class PlaceholderResolver:
                         raise ConfigurationError(self._state.redact(msg))
         return replace_text(text, values, self._state)
 
-    def _stringify(self, value: object, name: str, where: str) -> Any:
+    def _stringify(self, value: object, name: str, path: str, where: str) -> Any:
         """
         Convert the scalar leaves of a list or map to text.
 
         Args:
             value: A decoded JSON value.
             name: The ``NAME`` of the ``${terraform.NAME}`` it came from.
+            path: The field path the output fills, for the message.
             where: The key path inside the output.
 
         Returns:
@@ -232,13 +233,17 @@ class PlaceholderResolver:
         """
         if isinstance(value, dict):
             return {
-                k: self._stringify(v, name, f"{where}.{k}") for k, v in value.items()
+                k: self._stringify(v, name, path, f"{where}.{k}")
+                for k, v in value.items()
             }
         if isinstance(value, list):
             return [
-                self._stringify(v, name, f"{where}[{i}]") for i, v in enumerate(value)
+                self._stringify(v, name, path, f"{where}[{i}]")
+                for i, v in enumerate(value)
             ]
         if value is None:
-            msg = f"${{terraform.{name}}} has a null value at {where.lstrip('.')}"
+            msg = (
+                f"{path}: ${{terraform.{name}}} has a null value at {where.lstrip('.')}"
+            )
             raise ConfigurationError(msg)
         return _text(value)

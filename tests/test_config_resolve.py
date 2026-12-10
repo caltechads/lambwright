@@ -1,6 +1,7 @@
 """``${terraform.X}`` in ``resolve``."""
 
 import pytest
+import yaml
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config
@@ -233,6 +234,8 @@ OUTPUTS = {
     "lst": ["a", "b"],
     "repo": "123.dkr.ecr/app",
     "secretmap": {"DB_PASSWORD": "plain"},
+    "memlist": [128, 256],
+    "listmap": {"A": ["x"], "B": "1"},
 }
 
 
@@ -472,3 +475,103 @@ def test_whole_value_terraform_null_override_environment_leaves_the_base():
         }
     )
     assert run(cfg).environment == {"A": "1"}
+
+
+# --- a variable whose value has the wrong shape --------------------------------
+
+#: The end of every wrong-shape variable message.
+TAKES = "a variable takes a string, number or bool"
+
+
+def _shape_error(cfg):
+    with pytest.raises(ConfigurationError) as exc:
+        run(cfg)
+    return str(exc.value)
+
+
+def test_list_output_as_a_base_variable_names_the_key_not_the_override():
+    cfg = typed(
+        {
+            "environment": {"A": "${terraform.memlist}"},
+            "per_environment_overrides": {"test": {"environment": {"B": "x"}}},
+        }
+    )
+    text = _shape_error(cfg)
+    assert (
+        text == f"functions.a.environment.A: ${{terraform.memlist}} is a list; {TAKES}"
+    )
+    assert "128" not in text
+
+
+def test_list_output_as_a_base_variable_without_an_override():
+    cfg = typed({"environment": {"A": "${terraform.memlist}"}})
+    assert _shape_error(cfg) == (
+        f"functions.a.environment.A: ${{terraform.memlist}} is a list; {TAKES}"
+    )
+
+
+def test_map_output_as_a_variable_value():
+    cfg = typed({"environment": {"A": "${terraform.envmap}"}})
+    text = _shape_error(cfg)
+    assert text == f"functions.a.environment.A: ${{terraform.envmap}} is a map; {TAKES}"
+    assert "INFO" not in text
+
+
+def test_list_output_as_an_override_variable_names_the_override():
+    cfg = typed(
+        {
+            "environment": {"A": "1"},
+            "per_environment_overrides": {
+                "test": {"environment": {"B": "${terraform.memlist}"}}
+            },
+        }
+    )
+    assert _shape_error(cfg) == (
+        "functions.a.per_environment_overrides.test.environment.B: "
+        f"${{terraform.memlist}} is a list; {TAKES}"
+    )
+
+
+def test_list_inside_a_map_output_names_the_key():
+    cfg = typed({"environment": "${terraform.listmap}"})
+    text = _shape_error(cfg)
+    assert text == (
+        f"functions.a.environment.A: ${{terraform.listmap}} has a list at A; {TAKES}"
+    )
+    assert "'x'" not in text
+
+
+def test_list_output_through_a_yaml_merge_key_names_the_key():
+    raw = yaml.safe_load(
+        """
+base: &base
+  A: ${terraform.memlist}
+fn:
+  environment:
+    <<: *base
+"""
+    )
+    cfg = typed(raw["fn"])
+    assert _shape_error(cfg) == (
+        f"functions.a.environment.A: ${{terraform.memlist}} is a list; {TAKES}"
+    )
+
+
+def test_null_leaf_of_a_map_output_names_the_field():
+    cfg = typed({"environment": "${terraform.nullmap}"})
+    assert _shape_error(cfg) == (
+        "functions.a.environment: ${terraform.nullmap} has a null value at B"
+    )
+
+
+def test_list_output_as_the_whole_environment_is_not_hidden_by_an_override():
+    cfg = typed(
+        {
+            "environment": "${terraform.memlist}",
+            "per_environment_overrides": {"test": {"environment": {"B": "x"}}},
+        }
+    )
+    assert _shape_error(cfg) == (
+        "functions.a.environment: ${terraform.memlist} is a list; "
+        "environment takes a map"
+    )

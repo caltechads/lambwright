@@ -16,13 +16,13 @@ from lambwright.models.functions import (
     FunctionOverride,
     FunctionSpec,
 )
+from lambwright.models.literal_guard import LiteralPlaceholderGuard
 from lambwright.models.secrets import (
     SecretEntry,
     SecretsBlock,
     SecretSpec,
     _no_secrets,
 )
-from lambwright.models.literal_guard import LiteralPlaceholderGuard
 from lambwright.models.terraform import TerraformConfig
 from lambwright.models.validators import _string_to_list
 

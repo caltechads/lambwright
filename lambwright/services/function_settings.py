@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 #: The ``FunctionConfig`` fields that are not settings of the Lambda function.
 _NOT_SETTINGS = frozenset({"per_environment_overrides", "secrets", "env_files"})
 
+#: What a variable of ``environment:`` takes, for wrong-shape messages.
+_VARIABLE_TAKES = "a variable takes a string, number or bool"
+
 
 def merge_settings(
     base: Mapping[str, Any], override: Mapping[str, Any]
@@ -260,6 +263,10 @@ class FunctionSettingsResolver:
             _refuse_null_variables(
                 written, filled["environment"], f"{path}.environment"
             )
+        if written is not None:
+            _refuse_shaped_variables(
+                written, filled["environment"], f"{path}.environment"
+            )
         return {key: value for key, value in filled.items() if value is not None}
 
 
@@ -289,3 +296,41 @@ def _refuse_null_variables(
                 "(use KEY: ~ in an override to remove it)"
             )
             raise ConfigurationError(msg)
+
+
+def _refuse_shaped_variables(written: Any, filled: Any, path: str) -> None:
+    """
+    Reject an ``environment:`` or a variable of it that has the wrong shape.
+
+    A whole ``environment:`` that a placeholder made a list, a variable
+    written as a whole-value ``${terraform.X}`` that is a list or map, and a
+    list or map inside a map output used as the whole ``environment:`` are
+    reported here, naming the path and the placeholder, so validation never
+    has to describe the whole map.
+
+    Args:
+        written: The ``environment:`` value as written: a map, or one
+            placeholder.
+        filled: The same value after filling.
+        path: The field path of the map, for the message.
+
+    Raises:
+        ConfigurationError: If the map is a list or a variable is a list or
+            map; names the path and the placeholder, never a value.
+
+    """
+    if isinstance(filled, list):
+        # Checked before the merge, which would otherwise drop it unseen.
+        msg = f"{path}: {written} is a list; environment takes a map"
+        raise ConfigurationError(msg)
+    if not isinstance(filled, dict):
+        return
+    for key, value in filled.items():
+        if not isinstance(value, dict | list):
+            continue
+        kind = "list" if isinstance(value, list) else "map"
+        if isinstance(written, dict):
+            msg = f"{path}.{key}: {written[key]} is a {kind}; {_VARIABLE_TAKES}"
+        else:
+            msg = f"{path}.{key}: {written} has a {kind} at {key}; {_VARIABLE_TAKES}"
+        raise ConfigurationError(msg)

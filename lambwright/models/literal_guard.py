@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator, Mapping
 from typing import TYPE_CHECKING
 
 from lambwright.models.placeholders import PLACEHOLDER
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Iterator, Mapping
+
     from lambwright.models.config import Config
 
 #: Why a placeholder is refused; shared by every message.
