@@ -235,27 +235,13 @@ def test_sensitive_value_not_in_problems():
 
 
 def test_validation_error_does_not_echo_values():
-    from pydantic import ValidationError
-
-    from lambwright.models.config import FunctionSpec
-    from lambwright.services.validate_service import validation_locations
-
-    with pytest.raises(ValidationError) as caught:
-        FunctionSpec(
-            name="a",
-            function_name="app-a-test",
-            image="r/app:1",
-            command=["h"],
-            description="d",
-            memory="s3cr3t-value",  # type: ignore[arg-type]
-            timeout=30,
-            ephemeral_storage=512,
-            environment={},
-        )
-    assert "s3cr3t-value" in str(caught.value)  # pydantic does echo it
-    text = validation_locations(caught.value)
-    assert "memory" in text
-    assert "s3cr3t-value" not in text
+    cfg = make(terraform=True, fn={"memory": "${terraform.tok}"})
+    lk, _ = lookups(cfg)
+    probs = ValidateService(lk).check(cfg, "test", "1.0.0")
+    assert [p.message for p in errors(probs)] == [
+        "functions.a.memory: expected an integer, got text, from ${terraform.tok}"
+    ]
+    assert all("s3cr3t-value" not in p.message for p in probs)
 
 
 def test_in_aws_warning_matches_project_prefix_and_environment_suffix():

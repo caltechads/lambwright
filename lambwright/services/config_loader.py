@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import yaml
+from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, FunctionSpec
@@ -18,6 +19,7 @@ from lambwright.services.function_settings import (
 )
 from lambwright.services.placeholders import PlaceholderResolver
 from lambwright.services.replacements import ReplacementValues
+from lambwright.services.resolve_errors import ResolveErrorReport
 from lambwright.services.secret_declarations import SecretDeclarations
 
 if TYPE_CHECKING:
@@ -193,7 +195,8 @@ def load_config(path: Path) -> Config:
         The validated structure.
 
     Raises:
-        ConfigurationError: If the file is missing or invalid.
+        ConfigurationError: If the file is missing or invalid; an invalid
+            file is described one line per field, never with a value.
 
     """
     try:
@@ -203,9 +206,10 @@ def load_config(path: Path) -> Config:
         raise ConfigurationError(msg) from exc
     try:
         return Config.model_validate(raw)
-    except ValueError as exc:
-        msg = f"{path} is invalid: {exc}"
-        raise ConfigurationError(msg) from exc
+    except ValidationError as exc:
+        report = ResolveErrorReport(None, {}, None, None).describe(exc)
+        msg = f"{path} is invalid: {report}"
+        raise ConfigurationError(msg) from None
 
 
 def _env_placeholders(env: EnvSource | None, name: str | None) -> dict[str, str]:
@@ -325,8 +329,8 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
             composed function name is not one AWS Lambda accepts (checked first,
             before any Env file or statefile is read), a placeholder has no
             value, the Image has no tag, a ``secrets:`` section is unusable, a
-            Secret is named like a variable, or an Env file that is needed
-            cannot be read.
+            Secret is named like a variable, an Env file that is needed
+            cannot be read, or a Function's filled settings are invalid.
 
     """
     _check_request(config, environment, only)

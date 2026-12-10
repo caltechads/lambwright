@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import sys
 import traceback
 from dataclasses import replace
@@ -74,8 +75,8 @@ class FakeEcr:
 
 
 #: Where the sentinel is substituted: the Image and a Function environment (these
-#: exercise redaction), and a memory field where ``load_config`` itself rejects the
-#: placeholder with a ValidationError (this exercises that rejection, not redaction).
+#: exercise redaction), and a memory field that loads and then fails at resolve
+#: (this exercises the one-line error, which names the placeholder, not the value).
 PLACES = {
     "image": ("reg/app:${terraform.tok}", {"X": "ok"}, 256),
     "environment": ("reg/app:1.0.0", {"X": "${terraform.tok}"}, 256),
@@ -319,8 +320,18 @@ def test_placeholder_in_a_typed_field_loads_and_fails_at_resolve_without_leaking
     )  # fmt: skip
     assert result.exit_code != 0
     shown = consoles[1].getvalue() + result.output
-    assert "terraform.tok" not in shown
-    assert "SECRET" not in shown
+    # One line naming the field and the placeholder (a name, not a value).  The
+    # sensitive ``tokmap`` holds the leaf "ok", which every message masks, so
+    # the placeholder's name is shown as ``${terraform.t***}``.
+    lines = [line for line in shown.splitlines() if "functions.a.memory" in line]
+    assert len(lines) == 1
+    assert re.search(
+        r"functions\.a\.memory: expected an integer, got text, "
+        r"from \$\{terraform\.t\S*\}",
+        lines[0],
+    )
+    assert SENTINEL not in shown
+    assert "Input should" not in shown
 
 
 def _everything(seen):

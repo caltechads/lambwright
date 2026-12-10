@@ -5,8 +5,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import ValidationError
-
 from lambwright.exc import ConfigurationError, StateReadError
 from lambwright.services.config_loader import resolve, uses_terraform
 from lambwright.services.function_names import (
@@ -83,22 +81,6 @@ class RecordingLookups:
 
         """
         return self.values.redact(text) if self.values else text
-
-
-def validation_locations(exc: ValidationError) -> str:
-    """
-    Summarise a validation failure by field and message only.
-
-    Args:
-        exc: The failure; its input values are deliberately left out.
-
-    Returns:
-        ``field: message`` pairs.
-
-    """
-    return "; ".join(
-        f"{'.'.join(str(p) for p in e['loc'])}: {e['msg']}" for e in exc.errors()
-    )
 
 
 class ValidateService:
@@ -238,10 +220,6 @@ class ValidateService:
             raise
         except ConfigurationError as exc:
             problems.append(Problem("error", self.redact(str(exc))))
-        except ValidationError as exc:
-            problems.append(
-                Problem("error", f"invalid function: {validation_locations(exc)}")
-            )
         return None
 
     def _check_shells(

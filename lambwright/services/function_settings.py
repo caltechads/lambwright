@@ -4,10 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from lambwright.exc import ConfigurationError
 from lambwright.models.functions import FunctionConfig
 from lambwright.models.placeholders import PLACEHOLDER
 from lambwright.services.placeholders import replace_text
+from lambwright.services.resolve_errors import ResolveErrorReport
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -139,8 +142,8 @@ class FunctionSettingsResolver:
     the default applies, and means no override in the override), merged with
     :func:`merge_settings`, and validated again through ``FunctionConfig`` with
     the ``resolved`` context, so text that still holds ``${...}`` fails in a
-    typed field.  A ``pydantic.ValidationError`` from that step propagates; it
-    never shows an input value.
+    typed field.  A failure there is reported by :class:`ResolveErrorReport`,
+    one line per field naming the placeholder, never an input value.
 
     Args:
         config: The loaded file.
@@ -195,18 +198,25 @@ class FunctionSettingsResolver:
             ``handler``, ``memory``, ``timeout``, ``ephemeral_storage`` and
             ``environment``.
 
+        Raises:
+            ConfigurationError: If the merged settings are invalid; one line
+                per field, naming the field and the placeholder that filled
+                it, never a value.
+
         """
         base, override = self._written(name)
         where = f"functions.{name}"
-        merged = merge_settings(
-            self._fill(base, where, values),
-            self._fill(
-                override,
-                f"{where}.per_environment_overrides.{self._environment}",
-                values,
-            ),
+        filled = self._fill(
+            override, f"{where}.per_environment_overrides.{self._environment}", values
         )
-        model = FunctionConfig.model_validate(merged, context={"resolved": True})
+        merged = merge_settings(self._fill(base, where, values), filled)
+        try:
+            model = FunctionConfig.model_validate(merged, context={"resolved": True})
+        except ValidationError as exc:
+            report = ResolveErrorReport(
+                name, self._resolver.provenance, filled, self._environment
+            )
+            raise ConfigurationError(report.describe(exc)) from None
         return model.model_dump(exclude=set(_NOT_SETTINGS))
 
     def _written(self, name: str) -> tuple[dict[str, Any], dict[str, Any]]:

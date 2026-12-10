@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 import click
 import tomllib
-from pydantic import ValidationError
 
 from lambwright.exc import (
     ConfigurationError,
@@ -20,10 +19,7 @@ from lambwright.exc import (
 from lambwright.services.config_loader import load_config, resolve
 from lambwright.services.env_files import FunctionEnvValues
 from lambwright.services.lookups import TerraformLookups
-from lambwright.services.validate_service import (
-    RecordingLookups,
-    validation_locations,
-)
+from lambwright.services.validate_service import RecordingLookups
 
 from .utils import print_error, stderr_console
 
@@ -186,9 +182,6 @@ def _build_specs(
         specs = resolve(
             config, environment, version, env, recording, only=list(only) or None
         )
-    except ValidationError as exc:
-        msg = f"invalid function: {validation_locations(exc)}"
-        raise ConfigurationError(msg) from None
     except ConfigurationError as exc:
         raise ConfigurationError(mask(str(exc))) from None
     return _Resolved(specs, config.environments[environment], config, env, mask)

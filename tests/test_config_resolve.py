@@ -1,7 +1,6 @@
 """``${terraform.X}`` in ``resolve``."""
 
 import pytest
-from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config
@@ -279,9 +278,11 @@ def test_terraform_null_in_override_leaves_the_base():
 
 def test_env_text_in_memory_fails_without_the_value():
     cfg = typed({"memory": "${env.M}"})
-    with pytest.raises(ValidationError) as exc:
+    with pytest.raises(ConfigurationError) as exc:
         run(cfg, EnvValues({"M": "abc"}, {}))
-    assert "abc" not in str(exc.value)
+    assert str(exc.value) == (
+        "functions.a.memory: expected an integer, got text, from ${env.M}"
+    )
 
 
 def test_terraform_map_environment_merges_with_override():
@@ -349,9 +350,11 @@ def test_env_value_with_braces_is_kept_in_description():
 
 def test_env_value_with_braces_fails_in_memory_without_the_value():
     cfg = typed({"memory": "${env.D}"})
-    with pytest.raises(ValidationError) as exc:
+    with pytest.raises(ConfigurationError) as exc:
         run(cfg, EnvValues({"D": "Hello ${name}"}, {}))
-    assert "Hello" not in str(exc.value)
+    assert str(exc.value) == (
+        "functions.a.memory: expected an integer, got text, from ${env.D}"
+    )
 
 
 def test_secret_named_like_a_terraform_map_key_raises():
