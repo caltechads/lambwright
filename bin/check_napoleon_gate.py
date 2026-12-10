@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import re
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -23,8 +24,8 @@ class Violation:
 
     @property
     def key(self) -> str:
-        """Stable identity key used by baseline filtering."""
-        return f"{self.path}:{self.line}:{self.code}:{self.symbol}"
+        """Stable identity key used by baseline filtering; omits the line number."""
+        return f"{self.path}:{self.code}:{self.symbol}"
 
 
 def _is_test_path(path: Path) -> bool:
@@ -369,7 +370,11 @@ def _load_baseline_keys(path: Path) -> set[str]:
         msg = f"Baseline file {path} does not exist"
         raise FileNotFoundError(msg)
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {entry["key"] for entry in data.get("violations", [])}
+    # Older baselines keyed on ``path:line:code:symbol``; drop the line.
+    return {
+        re.sub(r":\d+:(DOC\d+:)", r":\1", entry["key"])
+        for entry in data.get("violations", [])
+    }
 
 
 def _write_baseline(path: Path, violations: list[Violation]) -> None:

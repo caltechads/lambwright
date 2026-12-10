@@ -102,7 +102,13 @@ class PlaceholderResolver:
     """
 
     def __init__(self, state: LookupReader | None) -> None:
-        """Hold the state; fill nothing."""
+        """
+        Hold the state; fill nothing.
+
+        Args:
+            state: Source of ``${terraform.X}`` values, or ``None``.
+
+        """
         #: Source of ``${terraform.X}`` values, if any.
         self._state = state
         #: Field path mapped to the first placeholder that filled it.

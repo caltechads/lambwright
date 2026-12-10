@@ -10,6 +10,7 @@ from lambwright.models.validators import _string_to_list
 class EnvironmentSpec(BaseModel):
     """Where one Environment lives."""
 
+    #: Reject keys the model does not declare.
     model_config = ConfigDict(extra="forbid")
 
     #: AWS profile for this Environment.

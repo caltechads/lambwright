@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 class TerraformConfig(BaseModel):
     """Read-only access to one Terraform statefile, for ``${terraform.NAME}``."""
 
+    #: Reject keys the model does not declare.
     model_config = ConfigDict(extra="forbid")
 
     #: ``s3://<bucket>/<key>``; ``${lambwright.*}`` is replaced.
