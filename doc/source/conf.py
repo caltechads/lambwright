@@ -47,6 +47,7 @@ release = "0.1.0"
 extensions = [
     "sphinx.ext.autodoc",
     "sphinx.ext.napoleon",
+    "sphinxcontrib.autodoc_pydantic",
     "sphinxcontrib.images",
     "sphinx.ext.intersphinx",
     "sphinx_rtd_theme",
@@ -59,6 +60,15 @@ source_suffix: str = ".rst"
 templates_path: list[str] = ["_templates"]
 
 autodoc_member_order: str = "groupwise"
+
+# autodoc_pydantic: the project-file reference lists fields, not model plumbing.
+autodoc_pydantic_model_show_json = False
+autodoc_pydantic_model_show_config_summary = False
+autodoc_pydantic_model_show_validator_summary = False
+autodoc_pydantic_model_show_validator_members = False
+autodoc_pydantic_model_show_field_summary = True
+autodoc_pydantic_model_members = True
+autodoc_pydantic_field_show_constraints = True
 
 # Make Sphinx not expand all our Type Aliases
 autodoc_type_aliases: dict[str, str] = {}

@@ -63,26 +63,11 @@ open as a reference for how the pieces fit together.
 Top-level keys
 --------------
 
-``project``
-    The project name. See `Names`_ for its rules. Required.
+.. autopydantic_model:: lambwright.models.config.Config
+   :noindex:
 
-``image``
-    The container Image every Function runs, with a tag. See `Images`_. Replacements
-    such as ``${lambwright.version}`` work in it. Required.
-
-``terraform``
-    Optional. Names a Terraform statefile whose outputs the file may use. See
-    `Using Terraform statefile values`_.
-
-``environments``
-    The Environments the project is released to, keyed by Environment name. Required.
-    See `Environments`_.
-
-``secrets``
-    Optional. The Secrets shared by every Function. See :doc:`/overview/secrets`.
-
-``functions``
-    The Functions, keyed by Function name. Required. See `Functions`_.
+See `Names`_ for the rules on ``project``, `Images`_ for ``image``, `Using Terraform
+statefile values`_ for ``terraform`` and :doc:`/overview/secrets` for ``secrets``.
 
 Environments
 ------------
@@ -90,16 +75,8 @@ Environments
 Each key under ``environments:`` is an Environment name, and equals the Terraform
 workspace of the same name. An Environment takes:
 
-``profile``
-    The AWS profile for this Environment. Required.
-
-``region``
-    The AWS region. Default ``us-west-2``.
-
-``env_files``
-    Env files applied to every Function in this Environment, later files overriding
-    earlier ones. A single string is the same as a one-item list. See
-    :doc:`/overview/secrets`.
+.. autopydantic_model:: lambwright.models.environments.EnvironmentSpec
+   :noindex:
 
 Functions
 ---------
@@ -107,47 +84,29 @@ Functions
 Each key under ``functions:`` is a Function name, and the Function's AWS Lambda name
 is ``<project>-<function>-<environment>`` (see `Names`_). A Function takes:
 
-``description``
-    Default: the Function name.
+.. autopydantic_model:: lambwright.models.functions.FunctionConfig
+   :noindex:
 
-``handler``
-    The Lambda handler, as the full dotted path (``myapp.functions.hello.handler``).
-    Required: each Function names its own, so one Image can hold several packages.
+``per_environment_overrides`` takes the settings below, keyed by Environment name
+(this was ``environments:`` in earlier drafts):
 
-``memory``
-    In MB, 128 to 10240. Default 256.
+.. code-block:: yaml
 
-``timeout``
-    In seconds, 1 to 900. Default 30.
+    functions:
+      hello:
+        memory: 256
+        per_environment_overrides:
+          prod:
+            memory: 512
 
-``ephemeral_storage``
-    In MB, 512 to 10240. Default 512.
+.. autopydantic_model:: lambwright.models.functions.FunctionOverride
+   :noindex:
 
-``environment``
-    Environment variables of the Function: a mapping of strings. A name that is also
-    the name of a Secret that applies to the Function is an error.
+Secrets, in the project and in a Function, are written as a ``secrets:`` mapping
+(see :doc:`/overview/secrets`):
 
-``env_files``
-    Env files added after the Environment's, for this Function alone.
-
-``secrets``
-    Secrets for this Function alone. See :doc:`/overview/secrets`.
-
-``per_environment_overrides``
-    Settings that differ for one Environment, keyed by Environment name (this was
-    ``environments:`` in earlier drafts):
-
-    .. code-block:: yaml
-
-        functions:
-          hello:
-            memory: 256
-            per_environment_overrides:
-              prod:
-                memory: 512
-
-    It takes only Function settings such as ``memory``, ``timeout`` and
-    ``environment``. It does not accept ``env_files`` or ``secrets``.
+.. autopydantic_model:: lambwright.models.secrets.SecretsBlock
+   :noindex:
 
 Names
 -----
@@ -194,6 +153,11 @@ the wrong outputs.
         kms_key_arn: kms_key_arn
 
     image: ${terraform.ecr_repo_url}:${lambwright.version}
+
+The ``terraform:`` block takes:
+
+.. autopydantic_model:: lambwright.models.terraform.TerraformConfig
+   :noindex:
 
 - ``statefile`` is an ``s3://bucket/key`` URL. Lambwright does not derive the
   path; write it out. Replacements such as ``${lambwright.environment}`` work in

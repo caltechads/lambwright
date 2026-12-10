@@ -13,13 +13,37 @@ class TerraformConfig(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     #: ``s3://<bucket>/<key>``; ``${lambwright.*}`` is replaced.
-    statefile: str
+    statefile: str = Field(
+        description=(
+            "The statefile as an ``s3://<bucket>/<key>`` URL. Only "
+            "``${lambwright.*}`` placeholders, such as ``${lambwright.environment}``, "
+            "are allowed in it."
+        )
+    )
     #: AWS profile used to read the statefile.
-    profile: str | None = None
+    profile: str | None = Field(
+        default=None,
+        description=(
+            "The AWS profile used only to read the statefile; with no profile and "
+            "no region the default credential chain is used."
+        ),
+    )
     #: AWS region of the statefile bucket.
-    region: str | None = None
+    region: str | None = Field(
+        default=None,
+        description=(
+            "The AWS region of the statefile bucket, used only to read the state."
+        ),
+    )
     #: ``NAME`` used in ``${terraform.NAME}`` mapped to the output name in the state.
-    lookups: dict[str, str] = Field(default_factory=dict)
+    lookups: dict[str, str] = Field(
+        default_factory=dict,
+        description=(
+            "The Terraform outputs the file may use: each key is the ``NAME`` of a "
+            "``${terraform.NAME}`` placeholder, each value the output name in the "
+            "state. Keys must be plain identifiers."
+        ),
+    )
 
     @field_validator("statefile")
     @classmethod

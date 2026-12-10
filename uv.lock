@@ -99,6 +99,19 @@ wheels = [
 ]
 
 [[package]]
+name = "autodoc-pydantic"
+version = "2.2.0"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "pydantic-settings" },
+    { name = "sphinx" },
+]
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/7b/df/87120e2195f08d760bc5cf8a31cfa2381a6887517aa89453b23f1ae3354f/autodoc_pydantic-2.2.0-py3-none-any.whl", hash = "sha256:8c6a36fbf6ed2700ea9c6d21ea76ad541b621fbdf16b5a80ee04673548af4d95", size = 34001, upload-time = "2024-04-27T10:57:00.542Z" },
+]
+
+[[package]]
 name = "babel"
 version = "2.19.0"
 source = { registry = "https://pypi.org/simple" }
@@ -765,6 +778,7 @@ dev = [
     { name = "vulture" },
 ]
 docs = [
+    { name = "autodoc-pydantic" },
     { name = "setuptools" },
     { name = "sphinx" },
     { name = "sphinx-rtd-theme" },
@@ -807,6 +821,7 @@ dev = [
     { name = "vulture", specifier = ">=2.9" },
 ]
 docs = [
+    { name = "autodoc-pydantic", specifier = ">=2.2.0" },
     { name = "setuptools", specifier = ">=75.1.0" },
     { name = "sphinx", specifier = ">=7" },
     { name = "sphinx-rtd-theme", specifier = "==2.0.0" },

@@ -28,9 +28,20 @@ class SecretEntry(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     #: Exactly one ``${env.NAME}`` reference.
-    value: str
+    value: str = Field(
+        description=(
+            "Where the secret's value comes from: exactly one ``${env.NAME}`` "
+            "reference to a value in the Env files. A literal value is rejected."
+        )
+    )
     #: KMS key for this secret, overriding the block default.
-    kms_key_arn: str | None = None
+    kms_key_arn: str | None = Field(
+        default=None,
+        description=(
+            "The KMS key that encrypts this secret, overriding the block's "
+            "``default_kms_key_arn``."
+        ),
+    )
 
     @field_validator("value")
     @classmethod
@@ -62,9 +73,23 @@ class SecretsBlock(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     #: KMS key used by entries without their own ``kms_key_arn``.
-    default_kms_key_arn: str | None = None
+    default_kms_key_arn: str | None = Field(
+        default=None,
+        description=(
+            "The KMS key used by every secret in the block that has no "
+            "``kms_key_arn`` of its own."
+        ),
+    )
     #: Secrets keyed by UPPER_SNAKE name.
-    entries: dict[str, SecretEntry] = Field(default_factory=dict)
+    entries: dict[str, SecretEntry] = Field(
+        default_factory=dict,
+        description=(
+            "The secrets, keyed by UPPER_SNAKE name. In the file they sit directly "
+            "in the ``secrets:`` mapping beside ``default_kms_key_arn``; a bare "
+            "``${env.NAME}`` string is the same as ``{value: ${env.NAME}}``. A "
+            "block that is present must declare at least one."
+        ),
+    )
 
     @model_validator(mode="before")
     @classmethod
@@ -144,12 +169,22 @@ class SecretSpec(BaseModel):
     model_config = ConfigDict(frozen=True)
 
     #: The last part of ``path``; also the injected environment variable name.
-    name: str
+    name: str = Field(
+        description="The secret's name, also the injected environment variable name."
+    )
     #: ``project`` (one Parameter for every Function) or ``function``.
-    scope: Literal["project", "function"]
+    scope: Literal["project", "function"] = Field(
+        description=(
+            "``project`` for one Parameter shared by every Function, else ``function``."
+        )
+    )
     #: SSM Parameter Store path.
-    path: str
+    path: str = Field(description="The SSM Parameter Store path of the Parameter.")
     #: The KMS key that encrypts the Parameter.
-    kms_key_arn: str
+    kms_key_arn: str = Field(
+        description="The ARN of the KMS key that encrypts the Parameter."
+    )
     #: Environment key in the local env source that supplies the value.
-    env_key: str
+    env_key: str = Field(
+        description="The key in the local Env files that supplies the secret's value."
+    )
