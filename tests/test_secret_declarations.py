@@ -34,9 +34,9 @@ def make(secrets=None, functions=None, environments=None):
     return Config.model_validate(configured(raw))
 
 
-def declared(cfg, function="a", environment="test"):
+def declared(cfg, function="a", environment="test", variables=None):
     return SecretDeclarations(cfg, environment, "2.0", FakeReader()).for_function(
-        function
+        function, variables or {}
     )
 
 
@@ -149,28 +149,39 @@ def test_secrets_section_with_no_secrets_stops():
 
 
 def test_environment_variable_named_like_a_secret_stops():
+    cfg = make({"default_kms_key_arn": KEY_P, "DB_PASSWORD": "${env.X}"})
+    with pytest.raises(ConfigurationError, match="DB_PASSWORD") as exc:
+        declared(cfg, variables={"DB_PASSWORD": "plain"})
+    assert "plain" not in str(exc.value)
+
+
+def test_clash_is_checked_on_the_given_map_not_the_file():
+    """The file's own ``environment:`` is not consulted: only the resolved map."""
     cfg = make(
         {"default_kms_key_arn": KEY_P, "DB_PASSWORD": "${env.X}"},
         functions={"a": {"environment": {"DB_PASSWORD": "plain"}}},
     )
-    with pytest.raises(ConfigurationError, match="DB_PASSWORD") as exc:
-        declared(cfg)
-    assert "plain" not in str(exc.value)
+    assert [s.name for s in declared(cfg, variables={"OTHER": "x"})] == ["DB_PASSWORD"]
 
 
-def test_environment_variable_named_like_a_secret_in_override_stops():
+def test_placeholder_text_never_makes_a_false_clash():
     cfg = make(
-        {"default_kms_key_arn": KEY_P, "DB_PASSWORD": "${env.X}"},
-        functions={
-            "a": {
-                "per_environment_overrides": {
-                    "test": {"environment": {"DB_PASSWORD": "plain"}}
-                }
-            }
-        },
+        {"default_kms_key_arn": KEY_P, "E": "${env.X}"},
+        functions={"a": {"environment": "${terraform.ENV}"}},
     )
-    with pytest.raises(ConfigurationError, match="DB_PASSWORD"):
-        declared(cfg)
+    assert [s.name for s in declared(cfg, variables={"A": "1"})] == ["E"]
+
+
+def test_null_terraform_kms_key_raises():
+    class NullReader(FakeReader):
+        def get(self, name: str) -> str:
+            msg = f"terraform output {name!r} is not a string, number or bool"
+            raise ConfigurationError(msg)
+
+    cfg = make({"default_kms_key_arn": "${terraform.kms}", "A": "${env.A}"})
+    decl = SecretDeclarations(cfg, "test", "2.0", NullReader())
+    with pytest.raises(ConfigurationError, match="kms key of secret 'A'"):
+        decl.for_function("a", {})
 
 
 def test_config_without_any_secrets_section_is_valid():

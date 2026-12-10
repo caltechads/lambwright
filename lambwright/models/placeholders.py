@@ -35,7 +35,8 @@ def _check_placeholder(value: str, info: ValidationInfo) -> str:
 
     """
     if isinstance(info.context, dict) and info.context.get("resolved"):
-        msg = f"unresolved placeholder in resolved config: {value!r}"
+        # Never echo ``value``: after substitution it may hold an Env value.
+        msg = "expected a literal value, got text that still holds ${...}"
         raise ValueError(msg)
     if not PLACEHOLDER.search(value):
         msg = "not a placeholder string"

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import yaml
 
@@ -12,8 +12,13 @@ from lambwright.services.function_names import (
     require_function_name,
     require_project_name,
 )
-from lambwright.services.placeholders import replace_text
+from lambwright.services.function_settings import (
+    FunctionSettingsResolver,
+    ImageFiller,
+)
+from lambwright.services.placeholders import PlaceholderResolver
 from lambwright.services.replacements import ReplacementValues
+from lambwright.services.secret_declarations import SecretDeclarations
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -109,28 +114,6 @@ class _LazyState:
 
         """
         return self._values.redact(text) if self._values else text
-
-
-def _walk(node: Any, values: dict[str, str], state: LookupReader | None = None) -> Any:
-    """
-    Fill placeholders in every string under ``node``.
-
-    Args:
-        node: Parsed YAML.
-        values: Replacements keyed by placeholder name.
-        state: Source of ``${terraform.X}`` values.
-
-    Returns:
-        The same structure with placeholders filled.
-
-    """
-    if isinstance(node, str):
-        return replace_text(node, values, state)
-    if isinstance(node, dict):
-        return {k: _walk(v, values, state) for k, v in node.items()}
-    if isinstance(node, list):
-        return [_walk(v, values, state) for v in node]
-    return node
 
 
 def _mentions_terraform(node: object) -> bool:
@@ -241,6 +224,68 @@ def _env_placeholders(env: EnvSource | None, name: str | None) -> dict[str, str]
     return {f"env.{k}": v for k, v in source.items()}
 
 
+def _check_request(config: Config, environment: str, only: list[str] | None) -> None:
+    """
+    Check the Environment, the Function names and the composed names.
+
+    Args:
+        config: The loaded file.
+        environment: Environment name.
+        only: Restrict to these Function names, if given.
+
+    Raises:
+        ConfigurationError: If the Environment or a Function is unknown, or a
+            composed function name is not one AWS Lambda accepts.
+
+    """
+    if environment not in config.environments:
+        msg = f"unknown environment {environment!r}; have {sorted(config.environments)}"
+        raise ConfigurationError(msg)
+    unknown = set(only or []) - set(config.functions)
+    if unknown:
+        msg = f"unknown function(s): {sorted(unknown)}"
+        raise ConfigurationError(msg)
+    require_project_name(config.project)
+    for name in config.functions:
+        if not only or name in only:
+            require_function_name(config.project, name, environment)
+
+
+def _resolve_image(
+    config: Config,
+    env: EnvSource | None,
+    replacements: ReplacementValues,
+    state: _LazyState,
+) -> str:
+    """
+    Fill the Image reference and check its tag.
+
+    Args:
+        config: The loaded file.
+        env: Values for ``${env.X}``; the Environment's alone are read, and
+            only when the Image uses them.
+        replacements: The built-in replacement values.
+        state: Source of ``${terraform.X}`` values.
+
+    Returns:
+        The filled Image reference.
+
+    Raises:
+        ConfigurationError: If a placeholder cannot be filled for the Image or
+            the Image has no tag, or ``latest``.
+
+    """
+    image_env = _env_placeholders(env, None) if "${env." in config.image else {}
+    image = ImageFiller(state).fill(
+        config.image, {**replacements.values(), **image_env}
+    )
+    tail = image.rsplit("/", 1)[-1]
+    if ":" not in tail or tail.endswith((":", ":latest")):
+        msg = f"image {state.redact(image)!r} must have a tag that is not latest"
+        raise ConfigurationError(msg)
+    return image
+
+
 def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
     config: Config,
     environment: str,
@@ -252,6 +297,10 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
 ) -> list[FunctionSpec]:
     """
     Build the ``FunctionSpec`` of each Function for one Environment.
+
+    Per Function: fill its settings and its override, merge them, validate
+    them, add its Secrets, check that no Secret overwrites a variable, then
+    build the spec.
 
     Args:
         config: The loaded file.
@@ -275,49 +324,26 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
         ConfigurationError: If the Environment or a Function is unknown, the
             composed function name is not one AWS Lambda accepts (checked first,
             before any Env file or statefile is read), a placeholder has no
-            value, the Image has no tag, a ``secrets:`` section is unusable, or
-            an Env file that is needed cannot be read.
+            value, the Image has no tag, a ``secrets:`` section is unusable, a
+            Secret is named like a variable, or an Env file that is needed
+            cannot be read.
 
     """
-    if environment not in config.environments:
-        msg = f"unknown environment {environment!r}; have {sorted(config.environments)}"
-        raise ConfigurationError(msg)
-    unknown = set(only or []) - set(config.functions)
-    if unknown:
-        msg = f"unknown function(s): {sorted(unknown)}"
-        raise ConfigurationError(msg)
-    require_project_name(config.project)
-    for name in config.functions:
-        if not only or name in only:
-            require_function_name(config.project, name, environment)
+    _check_request(config, environment, only)
     replacements = ReplacementValues(config.project, environment, version)
     state = _LazyState(config, lookups, replacements.values())
-    image_env = _env_placeholders(env, None) if "${env." in config.image else {}
-    image = replace_text(config.image, {**replacements.values(), **image_env}, state)
-    tail = image.rsplit("/", 1)[-1]
-    if ":" not in tail or tail.endswith((":", ":latest")):
-        msg = f"image {state.redact(image)!r} must have a tag that is not latest"
-        raise ConfigurationError(msg)
-    from lambwright.services.secret_declarations import (  # noqa: PLC0415
-        SecretDeclarations,
-    )
-
+    image = _resolve_image(config, env, replacements, state)
     declarations = SecretDeclarations(config, environment, version, state)
+    settings = FunctionSettingsResolver(config, environment, PlaceholderResolver(state))
     specs = []
-    for name, fn in config.functions.items():
+    for name in config.functions:
         if only and name not in only:
             continue
-        merged = fn.model_dump(
-            exclude={"per_environment_overrides", "secrets", "env_files"}
-        )
-        override = fn.per_environment_overrides.get(environment)
-        if override:
-            merged.update(override.model_dump(exclude_none=True))
         # Read the Env files only when the settings use them: a Secret's
         # ``${env.X}`` is a value for ``secrets create``, never for this.
-        env_values = _env_placeholders(env, name) if "${env." in str(merged) else {}
-        merged = _walk(merged, {**replacements.values(name), **env_values}, state)
-        secrets = declarations.for_function(name)
+        env_values = _env_placeholders(env, name) if settings.uses_env(name) else {}
+        merged = settings.resolve(name, {**replacements.values(name), **env_values})
+        secrets = declarations.for_function(name, merged["environment"])
         injected = {s.name: f"ssm:{s.path}" for s in secrets}
         specs.append(
             FunctionSpec(

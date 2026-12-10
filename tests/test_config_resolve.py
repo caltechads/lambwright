@@ -1,11 +1,13 @@
 """``${terraform.X}`` in ``resolve``."""
 
 import pytest
+from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config
 from lambwright.services.config_loader import resolve
 from lambwright.services.env_files import EnvValues
+from lambwright.services.function_settings import merge_settings
 from lambwright.services.lookups import TerraformLookups
 from tests.fakes import FakeStateGateway, configured
 
@@ -218,3 +220,216 @@ def test_function_name_is_project_function_environment():
     from lambwright.services.config_loader import function_name
 
     assert function_name("myapp", "test", "hello") == "myapp-hello-test"
+
+
+# --- typed placeholders, null, merge (ADR 0008) ------------------------------
+
+#: Every output the typed-placeholder configs declare, with a default value.
+OUTPUTS = {
+    "mem": 512,
+    "nul": None,
+    "envmap": {"A": "1", "LOG_LEVEL": "INFO"},
+    "portmap": {"PORT": 5432},
+    "nullmap": {"A": "1", "B": None},
+    "lst": ["a", "b"],
+    "repo": "123.dkr.ecr/app",
+    "secretmap": {"DB_PASSWORD": "plain"},
+}
+
+
+def typed(fn, image="reg/app:${version}", **extra):
+    raw = {
+        "project": "app",
+        "image": image,
+        "environments": ENVS,
+        "functions": {"a": fn},
+        "terraform": {
+            "statefile": "s3://bkt/tf.tfstate",
+            "lookups": {k: k for k in OUTPUTS},
+        },
+        **extra,
+    }
+    return Config.model_validate(configured(raw))
+
+
+def run(cfg, env=None, **outputs):
+    state = {k: {"value": v} for k, v in {**OUTPUTS, **outputs}.items()}
+    lookups = TerraformLookups(cfg.terraform, FakeStateGateway(state))
+    (spec,) = resolve(cfg, "test", "1.0", env, lookups)
+    return spec
+
+
+def test_terraform_number_fills_memory():
+    assert run(typed({"memory": "${terraform.mem}"})).memory == 512
+
+
+def test_terraform_null_in_base_uses_the_default():
+    assert run(typed({"memory": "${terraform.nul}"})).memory == 256
+
+
+def test_terraform_null_in_override_leaves_the_base():
+    cfg = typed(
+        {
+            "memory": 1024,
+            "per_environment_overrides": {"test": {"memory": "${terraform.nul}"}},
+        }
+    )
+    assert run(cfg).memory == 1024
+
+
+def test_env_text_in_memory_fails_without_the_value():
+    cfg = typed({"memory": "${env.M}"})
+    with pytest.raises(ValidationError) as exc:
+        run(cfg, EnvValues({"M": "abc"}, {}))
+    assert "abc" not in str(exc.value)
+
+
+def test_terraform_map_environment_merges_with_override():
+    cfg = typed(
+        {
+            "environment": "${terraform.envmap}",
+            "per_environment_overrides": {
+                "test": {"environment": {"LOG_LEVEL": "WARNING"}}
+            },
+        }
+    )
+    assert run(cfg).environment == {"A": "1", "LOG_LEVEL": "WARNING"}
+
+
+def test_literal_null_in_override_environment_removes_the_variable():
+    cfg = typed(
+        {
+            "environment": {"A": "1", "B": "2"},
+            "per_environment_overrides": {"test": {"environment": {"A": None}}},
+        }
+    )
+    assert run(cfg).environment == {"B": "2"}
+
+
+def test_override_environment_merges_key_by_key():
+    cfg = typed(
+        {
+            "environment": {"A": "1", "B": "2"},
+            "per_environment_overrides": {"test": {"environment": {"B": "3"}}},
+        }
+    )
+    assert run(cfg).environment == {"A": "1", "B": "3"}
+
+
+def test_merge_replaces_lists_and_scalars_and_merges_maps():
+    base = {"memory": 256, "ids": ["a", "b"], "environment": {"A": "1", "B": "2"}}
+    override = {"memory": 512, "ids": ["c"], "environment": {"A": None, "C": "3"}}
+    assert merge_settings(base, override) == {
+        "memory": 512,
+        "ids": ["c"],
+        "environment": {"B": "2", "C": "3"},
+    }
+
+
+def test_merge_ignores_a_none_override():
+    assert merge_settings({"memory": 256}, {"memory": None}) == {"memory": 256}
+
+
+def test_terraform_map_with_a_number_is_valid_environment():
+    cfg = typed({"environment": "${terraform.portmap}"})
+    assert run(cfg).environment == {"PORT": "5432"}
+
+
+def test_terraform_map_with_a_null_value_raises_naming_the_key():
+    cfg = typed({"environment": "${terraform.nullmap}"})
+    with pytest.raises(ConfigurationError, match=r"nullmap.*\bB\b"):
+        run(cfg)
+
+
+def test_env_value_with_braces_is_kept_in_description():
+    cfg = typed({"description": "${env.D}"})
+    spec = run(cfg, EnvValues({"D": "Hello ${name}"}, {}))
+    assert spec.description == "Hello ${name}"
+
+
+def test_env_value_with_braces_fails_in_memory_without_the_value():
+    cfg = typed({"memory": "${env.D}"})
+    with pytest.raises(ValidationError) as exc:
+        run(cfg, EnvValues({"D": "Hello ${name}"}, {}))
+    assert "Hello" not in str(exc.value)
+
+
+def test_secret_named_like_a_terraform_map_key_raises():
+    cfg = typed(
+        {"environment": "${terraform.secretmap}"},
+        secrets={"default_kms_key_arn": KMS, "DB_PASSWORD": "${env.X}"},
+    )
+    with pytest.raises(ConfigurationError, match="DB_PASSWORD") as exc:
+        run(cfg)
+    assert "plain" not in str(exc.value)
+
+
+def test_secret_named_like_a_letter_of_the_placeholder_does_not_clash():
+    cfg = typed(
+        {"environment": "${terraform.envmap}"},
+        secrets={"default_kms_key_arn": KMS, "E": "${env.X}"},
+    )
+    spec = run(cfg)
+    assert spec.environment["E"] == "ssm:/app/test/E"
+
+
+def test_secret_named_like_an_override_variable_raises():
+    cfg = typed(
+        {"per_environment_overrides": {"test": {"environment": {"S": "x"}}}},
+        secrets={"default_kms_key_arn": KMS, "S": "${env.X}"},
+    )
+    with pytest.raises(ConfigurationError, match="S"):
+        run(cfg)
+
+
+def test_secret_removed_variable_does_not_clash():
+    cfg = typed(
+        {
+            "environment": {"S": "x"},
+            "per_environment_overrides": {"test": {"environment": {"S": None}}},
+        },
+        secrets={"default_kms_key_arn": KMS, "S": "${env.X}"},
+    )
+    assert run(cfg).environment == {"S": "ssm:/app/test/S"}
+
+
+def test_null_kms_key_arn_raises():
+    cfg = typed(
+        {}, secrets={"default_kms_key_arn": "${terraform.nul}", "S": "${env.X}"}
+    )
+    with pytest.raises(ConfigurationError, match="nul"):
+        run(cfg)
+
+
+def test_image_takes_a_scalar_terraform_output():
+    cfg = typed({}, image="${terraform.repo}:${version}")
+    assert run(cfg).image == "123.dkr.ecr/app:1.0"
+
+
+def test_image_takes_env_and_lambwright_values():
+    cfg = typed({}, image="reg/${lambwright.project}:${env.TAG}")
+    assert run(cfg, EnvValues({"TAG": "t1"}, {})).image == "reg/app:t1"
+
+
+@pytest.mark.parametrize("output", ["lst", "envmap", "nul"])
+def test_image_rejects_a_list_map_or_null_output_naming_it(output):
+    cfg = typed({}, image=f"reg/app:${{terraform.{output}}}")
+    with pytest.raises(ConfigurationError) as exc:
+        run(cfg)
+    text = str(exc.value)
+    assert f"${{terraform.{output}}}" in text
+    assert "image" in text
+    assert "123.dkr" not in text
+    assert "LOG_LEVEL" not in text
+
+
+def test_whole_value_list_image_is_rejected():
+    cfg = typed({}, image="${terraform.lst}")
+    with pytest.raises(ConfigurationError, match=r"\$\{terraform\.lst\}"):
+        run(cfg)
+
+
+def test_image_rejects_lambwright_function():
+    cfg = typed({}, image="reg/app:${lambwright.function}")
+    with pytest.raises(ConfigurationError, match=r"\$\{lambwright\.function\}"):
+        run(cfg)

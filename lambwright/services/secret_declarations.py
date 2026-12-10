@@ -10,6 +10,8 @@ from lambwright.services.placeholders import replace_text
 from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from lambwright.models.config import Config, SecretsBlock
     from lambwright.services.lookups import LookupReader
 
@@ -102,7 +104,9 @@ class SecretDeclarations:
             msg = f"{where} declares no secrets"
             raise ConfigurationError(msg)
 
-    def for_function(self, name: str) -> list[SecretSpec]:
+    def for_function(
+        self, name: str, environment: Mapping[str, str]
+    ) -> list[SecretSpec]:
         """
         Return the Secrets that apply to one Function.
 
@@ -111,13 +115,15 @@ class SecretDeclarations:
 
         Args:
             name: The Function's key in ``functions:``.
+            environment: The Function's resolved, merged ``environment`` map
+                for this Environment, before the Secrets are injected.
 
         Returns:
             The Secrets, each with its path and KMS key resolved.
 
         Raises:
-            ConfigurationError: If the Function's ``environment:`` declares a
-                variable named like one of these Secrets.
+            ConfigurationError: If ``environment`` has a variable named like
+                one of these Secrets: a Secret never overwrites a variable.
 
         """
         fn = self._config.functions[name]
@@ -136,7 +142,7 @@ class SecretDeclarations:
                     kms_key_arn=self._key_arn(key, function, block, entry.kms_key_arn),
                     env_key=entry.value[len("${env.") : -1],
                 )
-        self._check_clash(name, found)
+        self._check_clash(name, found, environment)
         return list(found.values())
 
     def _path(self, key: str, function: str | None) -> str:
@@ -190,25 +196,22 @@ class SecretDeclarations:
             msg = f"kms key of secret {key!r}: {exc}"
             raise ConfigurationError(msg) from None
 
-    def _check_clash(self, name: str, found: dict[str, SecretSpec]) -> None:
+    @staticmethod
+    def _check_clash(
+        name: str, found: Mapping[str, SecretSpec], environment: Mapping[str, str]
+    ) -> None:
         """
-        Reject an ``environment:`` variable named like a Secret.
+        Reject a resolved ``environment`` variable named like a Secret.
 
         Args:
             name: The Function.
             found: Its Secrets by name.
+            environment: Its resolved, merged ``environment`` map.
 
         Raises:
             ConfigurationError: On a clash; names the variable, never a value.
 
         """
-        fn = self._config.functions[name]
-        override = fn.per_environment_overrides.get(self._environment)
-        environment = (
-            override.environment
-            if override is not None and override.environment is not None
-            else fn.environment
-        )
         clash = sorted(set(environment) & set(found))
         if clash:
             msg = (

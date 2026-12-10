@@ -79,6 +79,7 @@ class FakeEcr:
 PLACES = {
     "image": ("reg/app:${terraform.tok}", {"X": "ok"}, 256),
     "environment": ("reg/app:1.0.0", {"X": "${terraform.tok}"}, 256),
+    "environment-map": ("reg/app:1.0.0", "${terraform.tokmap}", 256),
     "load-config-rejects-placeholder": (
         "reg/app:1.0.0",
         {"X": "ok"},
@@ -114,7 +115,7 @@ def _write(tmp_path, place):
         "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
         "terraform": {
             "statefile": "s3://bkt/tf.tfstate",
-            "lookups": {"tok": "token"},
+            "lookups": {"tok": "token", "tokmap": "tokmap"},
         },
         # The sensitive Lookup is also the Secret's KMS key.
         "secrets": {"default_kms_key_arn": "${terraform.tok}", "TOKEN": "${env.TOK}"},
@@ -184,7 +185,12 @@ def _invoke(  # noqa: PLR0913
     sensitive=True,
     value=SENTINEL,
 ):
-    state = FakeStateGateway({"token": {"value": value, "sensitive": sensitive}})
+    state = FakeStateGateway(
+        {
+            "token": {"value": value, "sensitive": sensitive},
+            "tokmap": {"value": {"DB": value, "X": "ok"}, "sensitive": sensitive},
+        }
+    )
     _patch_gateways(monkeypatch, state, gateway, ecr, _stored("old-token"))
     cfg = _write(tmp_path, place)
     result = runner.invoke(cli, [*args, "--config", cfg])
@@ -349,6 +355,24 @@ def test_sensitive_twin_succeeds_with_output_but_no_value(
     captured = consoles[0].getvalue() + consoles[1].getvalue()
     assert captured + result.output + result.stderr  # captured something
     assert SENTINEL not in _everything(seen)
+
+
+@pytest.mark.parametrize("sensitive", [True, False], ids=["sensitive", "control"])
+def test_sensitive_map_as_environment_shows_masked_in_plan(
+    runner, tmp_path, monkeypatch, consoles, sensitive
+):
+    FakeGateway.exists = True
+    result, seen, _ = _invoke(
+        runner, tmp_path, monkeypatch, consoles,
+        place="environment-map", args=["plan", "test"], gateway=FakeGateway,
+        ecr=TagOkEcr, sensitive=sensitive,
+    )  # fmt: skip
+    assert result.exit_code == 0, _everything(seen)
+    shown = consoles[0].getvalue() + result.output
+    # The map's key is shown and its value masked; plan masks every variable.
+    assert "environment.DB: added <unset> -> ***" in shown
+    if sensitive:
+        assert SENTINEL not in _everything(seen)
 
 
 class ExplodingEverything(FakeGateway):
