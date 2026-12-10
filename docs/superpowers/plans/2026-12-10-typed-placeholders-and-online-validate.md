@@ -6,7 +6,7 @@
 
 **Architecture:** One pydantic hierarchy under `lambwright/models/`, split from `config.py`. A field is `Templated[T]` (a `T`, or a string holding `${...}`). `FunctionSettingsResolver` fills placeholders in a Function's settings and in its override, merges them, validates the result through the same models with `context={"resolved": True}`, and builds the strict `FunctionSpec`; a `ResolveErrorReport` rewrites errors one line per field, naming the placeholder and never a value. Lookups can return a raw typed output. The state gateway raises a typed error that `TerraformLookups` turns into one diagnostic message. `validate` is made online (Tasks 4-6) before the typed fields land (Task 7), so the branch stays green at every commit.
 
-**Tech Stack:** Python 3.11+, pydantic v2 (`Templated` is a `TypeVar` generic alias, not PEP 695), click, botocore, pytest, Sphinx with `autodoc_pydantic` (new docs dependency, Task 12).
+**Tech Stack:** Python 3.11+, pydantic v2 (`Templated` is a `TypeVar` generic alias, not PEP 695), click, botocore, pytest, Sphinx with `autodoc_pydantic` (new docs dependency, Task 11).
 
 **Spec:** `doc/source/adr/0008-typed-placeholders-and-online-validation.rst` (decisions); `doc/source/adr/0006-declared-terraform-lookups-and-lambwright-replacements.rst` (amended); `docs/spec/v1.md` (Replacements, "Open requirement").
 
@@ -17,7 +17,7 @@
 - No resolved value (literal, Env or Terraform) in any error, log, `validate`/`plan`/`status` output or schema. Errors name field paths, placeholders and output names. A sensitive Terraform value (scalar, or a string or number of 4+ characters in a list or map) is `***` everywhere.
 - Only a whole-value `${terraform.X}` yields a list, map or null; every other placeholder yields text. Scalars inside a list or map become text. A null inside a list or map is an error naming the output and the key. Substitution is one pass: a substituted value is never expanded again; there is no escape syntax.
 - Placeholders are never replaced in mapping keys. `project`, `environments.*`, `env_files` and the structure of `secrets:` are literal (`env_files` and `statefile` take `${lambwright.*}` only); a `${terraform.*}` there, or `${env.*}` in `statefile`/`env_files`, is refused at load with a message that says why. `image` takes `${env.*}` (Environment files only), scalar `${terraform.*}` and `${lambwright.*}` except `function`.
-- No version string or release date changes; changelog heading stays `0.2.0 (YYYY-MM-DD)`. The one new dependency is `autodoc_pydantic` (`uv add --group=docs`), Task 12 only.
+- No version string or release date changes; changelog heading stays `0.2.0 (YYYY-MM-DD)`. The one new dependency is `autodoc_pydantic` (`uv add --group=docs`), Task 11 only.
 - Already done before this plan (uncommitted with the docs): the top-level `package` setting is removed and each Function's `handler` is required (`Config` rejects `package`; `resolve` uses the Function's `handler` as the command). Test fixtures use `tests/fakes.py::configured(raw)` to add a default handler. Do not reintroduce a derived handler.
 - Branch: `git switch -c feature/typed-placeholders` from `master`. First commit the uncommitted docs (`doc/source/overview/project_file.rst`, `configuration.rst`, `index.rst`, `secrets.rst`, `docs/spec/v1.md`, ADR 0008, this plan); leave `doc/quality/` untracked.
 
