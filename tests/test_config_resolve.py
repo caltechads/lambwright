@@ -378,7 +378,7 @@ def test_secret_named_like_an_override_variable_raises():
         {"per_environment_overrides": {"test": {"environment": {"S": "x"}}}},
         secrets={"default_kms_key_arn": KMS, "S": "${env.X}"},
     )
-    with pytest.raises(ConfigurationError, match="S"):
+    with pytest.raises(ConfigurationError, match=r"\bS\b.*declared as secrets"):
         run(cfg)
 
 
@@ -397,7 +397,7 @@ def test_null_kms_key_arn_raises():
     cfg = typed(
         {}, secrets={"default_kms_key_arn": "${terraform.nul}", "S": "${env.X}"}
     )
-    with pytest.raises(ConfigurationError, match="nul"):
+    with pytest.raises(ConfigurationError, match="kms key of secret 'S'"):
         run(cfg)
 
 
@@ -433,3 +433,39 @@ def test_image_rejects_lambwright_function():
     cfg = typed({}, image="reg/app:${lambwright.function}")
     with pytest.raises(ConfigurationError, match=r"\$\{lambwright\.function\}"):
         run(cfg)
+
+
+def test_terraform_null_value_in_override_environment_map_raises():
+    cfg = typed(
+        {
+            "environment": {"A": "keep-me", "B": "x"},
+            "per_environment_overrides": {
+                "test": {"environment": {"A": "${terraform.nul}"}}
+            },
+        }
+    )
+    with pytest.raises(ConfigurationError) as exc:
+        run(cfg)
+    text = str(exc.value)
+    assert "per_environment_overrides.test.environment.A" in text
+    assert "${terraform.nul}" in text
+    assert "keep-me" not in text
+
+
+def test_terraform_null_value_in_base_environment_map_raises():
+    cfg = typed({"environment": {"A": "${terraform.nul}", "B": "x"}})
+    with pytest.raises(ConfigurationError) as exc:
+        run(cfg)
+    text = str(exc.value)
+    assert "functions.a.environment.A" in text
+    assert "${terraform.nul}" in text
+
+
+def test_whole_value_terraform_null_override_environment_leaves_the_base():
+    cfg = typed(
+        {
+            "environment": {"A": "1"},
+            "per_environment_overrides": {"test": {"environment": "${terraform.nul}"}},
+        }
+    )
+    assert run(cfg).environment == {"A": "1"}

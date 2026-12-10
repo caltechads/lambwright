@@ -245,4 +245,37 @@ class FunctionSettingsResolver:
             key: self._resolver.fill(value, f"{path}.{key}", values)
             for key, value in settings.items()
         }
+        written = settings.get("environment")
+        if isinstance(written, dict):
+            _refuse_null_variables(
+                written, filled["environment"], f"{path}.environment"
+            )
         return {key: value for key, value in filled.items() if value is not None}
+
+
+def _refuse_null_variables(
+    written: Mapping[str, Any], filled: Mapping[str, Any], path: str
+) -> None:
+    """
+    Reject a variable of a literal ``environment:`` map that a placeholder made null.
+
+    Only a literal ``KEY: ~`` (in an override) removes a variable; a
+    ``${terraform.X}`` that is null is an error in the base and in an override.
+
+    Args:
+        written: The map as written in the file.
+        filled: The same map after filling.
+        path: The field path of the map, for the message.
+
+    Raises:
+        ConfigurationError: If a written placeholder filled to ``None``; names
+            the variable's path and the placeholder, never a value.
+
+    """
+    for key, value in written.items():
+        if value is not None and filled.get(key) is None:
+            msg = (
+                f"{path}.{key}: {value} is null; a variable cannot be null "
+                "(use KEY: ~ in an override to remove it)"
+            )
+            raise ConfigurationError(msg)
