@@ -304,15 +304,17 @@ def test_non_sensitive_release_prints_progress_and_exits_zero(
 @pytest.mark.parametrize(
     "argv", [["promote", "test", "--version", "3"], ["demote", "test"]]
 )
-def test_invalid_config_exits_2_naming_the_field(
+def test_placeholder_in_a_typed_field_loads_and_fails_at_resolve_without_leaking(
     runner, tmp_path, monkeypatch, consoles, argv
 ):
     result, _, _ = _invoke(
         runner, tmp_path, monkeypatch, consoles,
         place="load-config-rejects-placeholder", args=argv, gateway=FakeGateway, ecr=TagOkEcr,
     )  # fmt: skip
-    assert result.exit_code == 2  # noqa: PLR2004
-    assert "functions.a.memory" in consoles[1].getvalue()
+    assert result.exit_code != 0
+    shown = consoles[1].getvalue() + result.output
+    assert "terraform.tok" not in shown
+    assert "SECRET" not in shown
 
 
 def _everything(seen):

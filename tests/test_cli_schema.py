@@ -24,3 +24,13 @@ def test_schema_includes_terraform_block(runner):
     assert result.exit_code == 0
     schema = json.loads(result.output)
     assert "terraform" in schema["properties"]
+
+
+def test_schema_memory_is_bounded_integer_or_placeholder_string(runner):
+    """``memory`` is an integer with bounds, or a string (a placeholder)."""
+    schema = json.loads(runner.invoke(cli, ["schema"]).output)
+    memory = schema["$defs"]["FunctionConfig"]["properties"]["memory"]
+    branches = memory["anyOf"]
+    integer = next(b for b in branches if b["type"] == "integer")
+    assert (integer["minimum"], integer["maximum"]) == (128, 10240)
+    assert any(b["type"] == "string" for b in branches)

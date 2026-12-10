@@ -2,39 +2,65 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Annotated, Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
+from lambwright.models.placeholders import Templated
 from lambwright.models.secrets import SecretsBlock, SecretSpec, _no_secrets
 from lambwright.models.validators import _string_to_list
 
 
-class FunctionOverride(BaseModel):
-    """Per-Environment overrides of a Function's settings."""
+class FunctionSettings(BaseModel):
+    """
+    The settings a Function and its per-Environment overrides share.
 
-    model_config = ConfigDict(extra="forbid")
+    Each typed field takes a literal (validated at load) or a ``${...}``
+    placeholder (validated after substitution).  Bounds sit inside the literal
+    branch of the union.
+    """
 
-    description: str | None = None
-    memory: int | None = Field(default=None, ge=128, le=10240)
-    timeout: int | None = Field(default=None, ge=1, le=900)
-    ephemeral_storage: int | None = Field(default=None, ge=512, le=10240)
-    handler: str | None = None
-    environment: dict[str, str] | None = None
+    #: Pydantic settings.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    #: Free text; a literal ``null`` is accepted.
+    description: Templated[str] | None = None
+    #: The Lambda handler, as the full dotted path (``myapp.functions.hello.handler``).
+    handler: Templated[str] | None = None
+    #: Memory in MB.
+    memory: Templated[Annotated[int, Field(ge=128, le=10240)]] | None = None
+    #: Timeout in seconds.
+    timeout: Templated[Annotated[int, Field(ge=1, le=900)]] | None = None
+    #: Ephemeral storage in MB.
+    ephemeral_storage: Templated[Annotated[int, Field(ge=512, le=10240)]] | None = None
 
 
-class FunctionConfig(FunctionOverride):
+class FunctionOverride(FunctionSettings):
+    """Per-Environment overrides of a Function's settings; every field is optional."""
+
+    #: Pydantic settings; never echo input values in validation errors.
+    model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
+
+    #: A literal ``KEY: ~`` removes that variable when merged.
+    environment: Templated[dict[str, str | None]] | None = None
+
+
+class FunctionConfig(FunctionSettings):
     """One Function as written in the file."""
 
     #: Pydantic settings.
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
-    #: The Lambda handler, as the full dotted path (``myapp.functions.hello.handler``).
-    handler: str = Field(min_length=1)
-    memory: int = Field(default=256, ge=128, le=10240)
-    timeout: int = Field(default=30, ge=1, le=900)
-    ephemeral_storage: int = Field(default=512, ge=512, le=10240)
-    environment: dict[str, str] = Field(default_factory=dict)
+    #: The Lambda handler, required and non-empty.
+    handler: Templated[Annotated[str, Field(min_length=1)]]  # type: ignore[assignment]
+    #: Memory in MB; defaults to 256.
+    memory: Templated[Annotated[int, Field(ge=128, le=10240)]] = 256  # type: ignore[assignment]
+    #: Timeout in seconds; defaults to 30.
+    timeout: Templated[Annotated[int, Field(ge=1, le=900)]] = 30  # type: ignore[assignment]
+    #: Ephemeral storage in MB; defaults to 512.
+    ephemeral_storage: Templated[Annotated[int, Field(ge=512, le=10240)]] = 512  # type: ignore[assignment]
+    #: Environment variables; a literal ``null`` is rejected.
+    environment: Templated[dict[str, str]] = Field(default_factory=dict)
     #: Env file layers for this Function.
     env_files: list[str] = Field(default_factory=list)
     #: This Function's secrets.

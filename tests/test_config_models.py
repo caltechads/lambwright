@@ -394,3 +394,40 @@ def test_terraform_placeholder_still_allowed_in_secret_kms_keys():
             "A": {"value": "${env.A}", "kms_key_arn": "${terraform.k}"},
         },
     )
+
+
+def _fn(**fields):
+    return make(functions={"hello": fields}).functions["hello"]
+
+
+def test_typed_function_settings_accept_a_placeholder():
+    assert _fn(memory="${terraform.mem}").memory == "${terraform.mem}"
+
+
+@pytest.mark.parametrize(
+    "fields",
+    [{"memory": 99999}, {"memory": None}, {"timeout": None}, {"handler": None},
+     {"ephemeral_storage": None}, {"environment": None}, {"memory": "plain"}],
+)  # fmt: skip
+def test_typed_function_settings_still_reject_bad_literals(fields):
+    with pytest.raises(ValidationError):
+        make(functions={"hello": fields})
+
+
+def test_description_and_override_fields_accept_null():
+    fn = _fn(description=None, per_environment_overrides={"prod": {"memory": None}})
+    assert fn.description is None
+    assert fn.per_environment_overrides["prod"].memory is None
+
+
+def test_override_environment_value_may_be_null():
+    fn = _fn(per_environment_overrides={"prod": {"environment": {"A": None}}})
+    assert fn.per_environment_overrides["prod"].environment == {"A": None}
+
+
+def test_override_validation_error_does_not_echo_the_input():
+    from lambwright.models.functions import FunctionOverride
+
+    with pytest.raises(ValidationError) as err:
+        FunctionOverride.model_validate({"memory": "SECRET-LITERAL"})
+    assert "SECRET" not in str(err.value)

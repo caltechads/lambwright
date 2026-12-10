@@ -159,14 +159,15 @@ class LiteralPlaceholderGuard:
         if cfg.terraform:
             yield "terraform.lookups", cfg.terraform.lookups
         for fn, fn_cfg in cfg.functions.items():
-            yield f"functions.{fn}.environment", fn_cfg.environment
+            if isinstance(fn_cfg.environment, dict):
+                yield f"functions.{fn}.environment", fn_cfg.environment
             yield f"functions.{fn}.secrets", fn_cfg.secrets.entries
             yield (
                 f"functions.{fn}.per_environment_overrides",
                 fn_cfg.per_environment_overrides,
             )
             for env, override in fn_cfg.per_environment_overrides.items():
-                if override.environment:
+                if isinstance(override.environment, dict) and override.environment:
                     yield (
                         f"functions.{fn}.per_environment_overrides.{env}.environment",
                         override.environment,
