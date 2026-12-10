@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, NoReturn, Protocol
+from typing import TYPE_CHECKING, Literal, NoReturn, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from lambwright.exc import StateAccessError
     from lambwright.models.config import FunctionSpec
 
 
@@ -436,8 +437,81 @@ class StateGateway(Protocol):
         """Return the bytes of one S3 object."""
 
 
+#: The kind of failure for each AWS error code.  S3 answers a missing key with
+#: ``AccessDenied`` when the caller lacks ``s3:ListBucket``, so both share a kind.
+_KIND_BY_CODE: dict[str, Literal["expired", "no_bucket", "no_key_or_denied"]] = {
+    "ExpiredToken": "expired",
+    "ExpiredTokenException": "expired",
+    "RequestExpired": "expired",
+    "NoSuchBucket": "no_bucket",
+    "AccessDenied": "no_key_or_denied",
+    "NoSuchKey": "no_key_or_denied",
+    "403": "no_key_or_denied",
+}
+#: What looks like an AWS access key id; masked before an error text is kept.
+_ACCESS_KEY = re.compile(r"\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{12,}\b")
+
+
 class BotocraftStateGateway:
     """``StateGateway`` over botocraft's ``S3Object``."""
+
+    @staticmethod
+    def _detail(err: Exception) -> str:
+        """
+        Describe an unexpected AWS error without any key id.
+
+        Args:
+            err: The botocore error.
+
+        Returns:
+            The AWS error code and message, or the exception text, with anything
+            shaped like an access key id masked.
+
+        """
+        response = getattr(err, "response", None) or {}
+        error = response.get("Error", {})
+        text = (
+            f"{error.get('Code', '')}: {error.get('Message', '')}"
+            if error.get("Code")
+            else str(err)
+        )
+        return _ACCESS_KEY.sub("***", text)
+
+    @classmethod
+    def _classify(cls, err: Exception) -> StateAccessError:
+        """
+        Map a botocore error to the kind of state failure.
+
+        Args:
+            err: The botocore error.
+
+        Returns:
+            The ``StateAccessError`` to raise; its detail never holds a credential.
+
+        """
+        from botocore.exceptions import (  # noqa: PLC0415
+            NoCredentialsError,
+            ProfileNotFound,
+            SSOTokenLoadError,
+            TokenRetrievalError,
+            UnauthorizedSSOTokenError,
+        )
+
+        from lambwright.exc import StateAccessError  # noqa: PLC0415
+
+        if isinstance(err, ProfileNotFound):
+            return StateAccessError("no_profile", "profile not configured")
+        if isinstance(err, NoCredentialsError):
+            return StateAccessError("no_credentials", "no credentials found")
+        if isinstance(
+            err, UnauthorizedSSOTokenError | SSOTokenLoadError | TokenRetrievalError
+        ):
+            return StateAccessError("sso_expired", type(err).__name__)
+        code = getattr(err, "response", {}).get("Error", {}).get("Code", "")
+        kind = _KIND_BY_CODE.get(code)
+        if kind is None:
+            return StateAccessError("other", cls._detail(err))
+        return StateAccessError(kind, code)
 
     def read(
         self, bucket: str, key: str, profile: str | None, region: str | None
@@ -455,24 +529,22 @@ class BotocraftStateGateway:
             The object body.
 
         Raises:
-            ConfigurationError: If S3 refuses or cannot find the object.
+            StateAccessError: If the session cannot be built, or S3 refuses or
+                cannot find the object.
 
         """
         import boto3  # noqa: PLC0415
         from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
         from botocraft.services.s3 import S3Object  # noqa: PLC0415
 
-        from lambwright.exc import ConfigurationError  # noqa: PLC0415
-
-        session = boto3.Session(profile_name=profile, region_name=region)
-        obj = S3Object(BucketName=bucket, Key=key)
-        obj.set_session(session)
         try:
+            session = boto3.Session(profile_name=profile, region_name=region)
+            obj = S3Object(BucketName=bucket, Key=key)
+            obj.set_session(session)
             body = obj.contents().Body
             return body.read() if body is not None else b""
         except (ClientError, BotoCoreError) as err:
-            msg = f"cannot read s3://{bucket}/{key}: {err}"
-            raise ConfigurationError(msg) from err
+            raise self._classify(err) from None
 
 
 @dataclass(frozen=True)

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Literal
+
 
 class LambwrightError(Exception):
     """Base exception for all lambwright errors."""
@@ -31,3 +33,46 @@ class ConflictError(LambwrightError):
 
 class SecretWriteError(LambwrightError):
     """Raised when writing a Secret fails part-way.  Exit code 1."""
+
+
+class StateAccessError(LambwrightError):
+    """
+    Raised by the state gateway when S3 cannot be read, with the kind of failure.
+
+    Args:
+        kind: Which failure it was.
+        detail: A short, credential-free description (an AWS error code, or the
+            scrubbed AWS error text for ``other``).
+
+    """
+
+    def __init__(
+        self,
+        kind: Literal[
+            "no_profile",
+            "no_credentials",
+            "expired",
+            "sso_expired",
+            "no_bucket",
+            "no_key_or_denied",
+            "other",
+        ],
+        detail: str,
+    ) -> None:
+        """
+        Keep the kind and the detail.
+
+        Args:
+            kind: Which failure it was.
+            detail: A short, credential-free description.
+
+        """
+        super().__init__(f"{kind}: {detail}")
+        #: Which failure it was.
+        self.kind = kind
+        #: A short, credential-free description.
+        self.detail = detail
+
+
+class StateReadError(ConfigurationError):
+    """Raised when the Terraform state cannot be read, or lacks a needed output."""

@@ -8,8 +8,8 @@ from lambwright.exc import ConfigurationError
 from lambwright.models.config import TerraformConfig
 from lambwright.services.lookups import (
     LookupReader,
-    LookupValues,
     Lookups,
+    LookupValues,
     Output,
     TerraformLookups,
     statefile_location,
@@ -270,3 +270,109 @@ def test_sensitive_nested_leaves_masked_with_escapes():
 def test_non_sensitive_map_not_masked():
     v, _ = lookups({"o": {"value": {"DB": "p@ss"}, "sensitive": False}}, {"A": "o"})
     assert v.redact("p@ss") == "p@ss"
+
+
+# --- unreadable state: one diagnostic message -------------------------------
+
+from lambwright.exc import StateAccessError, StateReadError
+
+
+class FailingGateway:
+    def __init__(self, exc=None, body=b""):
+        self.exc = exc
+        self.body = body
+
+    def read(self, bucket, key, profile, region):
+        if self.exc:
+            raise self.exc
+        return self.body
+
+
+def _load(gw, profile=None, region=None):
+    cfg = TerraformConfig(
+        statefile="s3://bkt/${lambwright.environment}/tf.tfstate",
+        profile=profile,
+        region=region,
+        lookups={"A": "o"},
+    )
+    return TerraformLookups(cfg, gw).load(REPL)
+
+
+def _message(gw, **kw):
+    with pytest.raises(StateReadError) as err:
+        _load(gw, **kw)
+    return str(err.value)
+
+
+@pytest.mark.parametrize(
+    ("kind", "words", "check"),
+    [
+        ("no_profile", "not configured", "~/.aws/config"),
+        ("no_credentials", "no credentials", "aws sts get-caller-identity"),
+        ("expired", "expired", "aws sso login --profile tf"),
+        ("sso_expired", "SSO", "aws sso login --profile tf"),
+        ("no_bucket", "does not exist", "bucket"),
+        ("no_key_or_denied", "does not exist", "s3:ListBucket"),
+        ("other", "weird aws text", "aws s3 ls"),
+    ],
+)
+def test_each_kind_gives_four_part_message(kind, words, check):
+    msg = _message(
+        FailingGateway(StateAccessError(kind, "weird aws text")),
+        profile="tf",
+        region="eu-west-1",
+    )
+    assert "cannot read the Terraform state (needed for ${terraform.A})" in msg
+    assert "statefile: s3://bkt/${lambwright.environment}/tf.tfstate" in msg
+    assert "s3://bkt/prod/tf.tfstate" in msg
+    assert "environment=prod" in msg
+    assert "profile 'tf' (from terraform.profile)" in msg
+    assert "region 'eu-west-1' (from terraform.region)" in msg
+    assert "not the Environment's profile" in msg
+    assert "reason:" in msg
+    assert words in msg
+    assert "check:" in msg
+    assert check in msg
+
+
+def test_default_chain_is_named_when_no_profile_set():
+    msg = _message(FailingGateway(StateAccessError("expired", "x")))
+    assert "default AWS credential chain" in msg
+    assert "terraform.profile" in msg
+
+
+def test_no_key_or_denied_names_both_causes():
+    msg = _message(FailingGateway(StateAccessError("no_key_or_denied", "AccessDenied")))
+    assert "key does not exist" in msg
+    assert "access is denied" in msg
+
+
+def test_fake_access_key_never_reaches_message():
+    key = "AKIAABCDEFGHIJKLMNOP"
+    gw = FailingGateway(StateAccessError("other", f"bad {key}".replace(key, "***")))
+    assert key not in _message(gw)
+
+
+def test_invalid_json_says_not_a_state_file_and_hides_body():
+    msg = _message(FailingGateway(body=b"SECRETBODY-not-json"))
+    assert "not a Terraform state file with outputs" in msg
+    assert "statefile:" in msg
+    assert "SECRETBODY" not in msg
+
+
+def test_output_missing_from_state_uses_same_shape():
+    cfg = TerraformConfig(
+        statefile="s3://bkt/${lambwright.environment}/tf.tfstate", lookups={"A": "o"}
+    )
+    gw = FailingGateway(
+        body=json.dumps({"outputs": {"other": {"value": "v"}}}).encode()
+    )
+    values = TerraformLookups(cfg, gw).load(REPL)
+    with pytest.raises(StateReadError) as err:
+        values.get("A")
+    msg = str(err.value)
+    assert "cannot read the Terraform state (needed for ${terraform.A})" in msg
+    assert "statefile:" in msg
+    assert "'o'" in msg
+    assert "available: other" in msg
+    assert '"v"' not in msg

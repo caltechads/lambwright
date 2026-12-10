@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Protocol
 
-from lambwright.exc import ConfigurationError
+from lambwright.exc import ConfigurationError, StateAccessError, StateReadError
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -216,6 +216,8 @@ class LookupValues:
         declared: ``NAME`` mapped to the output name.
         outputs: Declared outputs present in the state.
         available: Names, never values, of every output in the state.
+        where: The ``statefile:`` and ``credentials:`` lines for an error, or
+            empty when unknown.
 
     """
 
@@ -225,6 +227,8 @@ class LookupValues:
     outputs: Mapping[str, Output] = field(repr=False)
     #: Names, never values, of every output in the state.
     available: frozenset[str] = frozenset()
+    #: The ``statefile:`` and ``credentials:`` lines for an error, or empty.
+    where: str = ""
 
     def get_typed(self, name: str) -> object:
         """
@@ -251,10 +255,33 @@ class LookupValues:
                 f"terraform output {output_name!r} (lookup {name!r}) "
                 "is not in the statefile"
             )
+            if self.where:
+                raise StateReadError(self._state_message(name, output_name, msg))
             if self.available:
                 msg += f"; available: {self._closest(output_name)}"
             raise ConfigurationError(msg)
         return self.outputs[output_name].value
+
+    def _state_message(self, name: str, output_name: str, reason: str) -> str:
+        """
+        Render the not-in-state error in the shape of an unreadable state.
+
+        Args:
+            name: The Lookup ``NAME``.
+            output_name: The output that is missing.
+            reason: What is wrong.
+
+        Returns:
+            The four-part message.
+
+        """
+        return (
+            f"cannot read the Terraform state (needed for ${{terraform.{name}}})\n"
+            f"{self.where}\n  reason: {reason}\n"
+            f"  check: that output {output_name!r} exists in the state "
+            "(terraform output) or fix terraform.lookups"
+            + (f"\n  available: {self._closest(output_name)}" if self.available else "")
+        )
 
     def _closest(self, output_name: str) -> str:
         """
@@ -323,6 +350,170 @@ class LookupValues:
         return text
 
 
+class StateReadMessage:
+    """
+    Builds the one message shown when the Terraform state cannot be used.
+
+    The message has four parts: the statefile (template, expanded URL, the
+    ``${lambwright.environment}`` value), the credentials and where they come
+    from, the reason, and one concrete check.  It holds no credential and no
+    part of the object.
+
+    Args:
+        config: The ``terraform:`` block.
+        replacements: Replacements used to expand the statefile URL.
+
+    """
+
+    def __init__(
+        self, config: TerraformConfig, replacements: Mapping[str, str]
+    ) -> None:
+        """
+        Hold the block and the replacements.
+
+        Args:
+            config: The ``terraform:`` block.
+            replacements: Replacements used to expand the statefile URL.
+
+        """
+        #: The ``terraform:`` block.
+        self._config = config
+        #: Replacements used to expand the statefile URL.
+        self._replacements = replacements
+
+    @property
+    def _names(self) -> str:
+        """
+        The placeholders that need the state.
+
+        Returns:
+            ``${terraform.NAME}`` for each declared Lookup, comma separated.
+
+        """
+        return ", ".join(f"${{terraform.{n}}}" for n in sorted(self._config.lookups))
+
+    def where(self) -> str:
+        """
+        Render the ``statefile:`` and ``credentials:`` lines.
+
+        Returns:
+            Two lines, without the opening line.
+
+        """
+        cfg = self._config
+        env = self._replacements.get("lambwright.environment", "?")
+        try:
+            bucket, key = statefile_location(cfg.statefile, self._replacements)
+            expanded = f"s3://{bucket}/{key}"
+        except ConfigurationError:
+            expanded = "(cannot be expanded)"
+        profile = (
+            f"profile {cfg.profile!r} (from terraform.profile)"
+            if cfg.profile
+            else "the default AWS credential chain (terraform.profile is not set)"
+        )
+        region = (
+            f"region {cfg.region!r} (from terraform.region)"
+            if cfg.region
+            else "the default region (terraform.region is not set)"
+        )
+        return (
+            f"  statefile: {cfg.statefile} -> {expanded} "
+            f"(lambwright.environment={env})\n"
+            f"  credentials: {profile}, {region}; "
+            "this is not the Environment's profile"
+        )
+
+    def render(self, where: str, reason: str, check: str) -> str:
+        """
+        Put the four parts together.
+
+        Args:
+            where: The ``statefile:`` and ``credentials:`` lines.
+            reason: What went wrong, in plain words.
+            check: One concrete step.
+
+        Returns:
+            The full message.
+
+        """
+        return (
+            f"cannot read the Terraform state (needed for {self._names})\n"
+            f"{where}\n  reason: {reason}\n  check: {check}"
+        )
+
+    def access(self, err: StateAccessError) -> StateReadError:
+        """
+        Explain a failed read.
+
+        Args:
+            err: What the gateway reported.
+
+        Returns:
+            The error to raise.
+
+        """
+        profile = self._config.profile
+        login = (
+            f"aws sso login --profile {profile}"
+            if profile
+            else "refresh the credentials of the default chain (aws sso login, or "
+            "re-export them)"
+        )
+        who = f"--profile {profile} " if profile else ""
+        table = {
+            "no_profile": (
+                f"profile {profile!r} is not configured",
+                f"add [profile {profile}] to ~/.aws/config, or fix terraform.profile",
+            ),
+            "no_credentials": (
+                "no credentials were found",
+                f"aws sts get-caller-identity {who}".strip()
+                + " (set terraform.profile if the default chain is wrong)",
+            ),
+            "expired": ("the credentials have expired", login),
+            "sso_expired": ("the SSO session has expired or was never started", login),
+            "no_bucket": (
+                "the bucket does not exist (or is in another account or region)",
+                "the bucket and region in terraform.statefile / terraform.region",
+            ),
+            "no_key_or_denied": (
+                (
+                    "the key does not exist, or access is denied (S3 answers 403 "
+                    "for a missing key when the caller lacks s3:ListBucket)"
+                ),
+                (
+                    "aws s3 ls on the statefile, and that the profile has "
+                    "s3:GetObject and s3:ListBucket"
+                ),
+            ),
+        }
+        reason, check = table.get(
+            err.kind,
+            (
+                f"AWS refused the read: {err.detail}",
+                "aws s3 ls on the statefile with the same profile",
+            ),
+        )
+        return StateReadError(self.render(self.where(), reason, check))
+
+    def not_a_state(self) -> StateReadError:
+        """
+        Explain an object that is not a Terraform state.
+
+        Returns:
+            The error to raise.
+
+        """
+        return StateReadError(
+            self.render(
+                self.where(),
+                "the object is not a Terraform state file with outputs",
+                "that terraform.statefile points at the .tfstate, not another file",
+            )
+        )
+
+
 class TerraformLookups:
     """
     Reads the statefile and keeps only the declared outputs.
@@ -349,11 +540,18 @@ class TerraformLookups:
             The declared Lookups.
 
         Raises:
-            ConfigurationError: If the URL or the state is unusable.
+            ConfigurationError: If the URL is unusable.
+            StateReadError: If the state cannot be read or is not a state file.
 
         """
         bucket, key = statefile_location(self._config.statefile, replacements)
-        raw = self._gateway.read(bucket, key, self._config.profile, self._config.region)
+        message = StateReadMessage(self._config, replacements)
+        try:
+            raw = self._gateway.read(
+                bucket, key, self._config.profile, self._config.region
+            )
+        except StateAccessError as err:
+            raise message.access(err) from None
         try:
             outputs = json.loads(raw)["outputs"]
             wanted = set(self._config.lookups.values())
@@ -364,6 +562,7 @@ class TerraformLookups:
             }
             available = frozenset(outputs)
         except (ValueError, KeyError, TypeError, AttributeError):
-            msg = f"s3://{bucket}/{key} is not a Terraform state with outputs"
-            raise ConfigurationError(msg) from None
-        return LookupValues(dict(self._config.lookups), kept, available)
+            raise message.not_a_state() from None
+        return LookupValues(
+            dict(self._config.lookups), kept, available, where=message.where()
+        )
