@@ -242,8 +242,8 @@ The ``lambwright.yml`` file itself
 Where a placeholder is replaced
     Only in the values of a Function's settings and of its overrides, in ``image``,
     in ``terraform.statefile`` and ``env_files`` paths (``${lambwright.*}`` only), and
-    in a Secret's KMS key. Never in a mapping key, and never in ``project`` or
-    ``environments``. Replacement is a single pass: a substituted value is never
+    in a Secret's KMS key. Never in a mapping key, and never in ``project`` or an
+    Environment's ``profile`` or ``region``. Replacement is a single pass: a substituted value is never
     expanded again, so an ``${env.X}`` value such as ``Hello ${name}`` is kept as
     written, and there is no escape syntax.
 
@@ -254,7 +254,7 @@ A Function setting is validated when the file loads. A literal is checked at onc
 ``memory: 99999`` fails as soon as the file is read. A value that holds a placeholder
 cannot be checked until the placeholder has a value, so it is checked after the
 placeholders are filled, against the same rules. A placeholder can stand in for a
-typed value (a number, a list, a map) in every Function setting and in
+typed value (a number or a map) in every Function setting and in
 ``per_environment_overrides``: ``description``, ``handler``, ``memory``, ``timeout``,
 ``ephemeral_storage``, the ``environment`` map as a whole and each of its values.
 
@@ -262,13 +262,11 @@ What a placeholder produces:
 
 - A ``${terraform.X}`` that is the **whole value** (the entire YAML value is exactly
   that one placeholder) may be a list, a map or null where the field's type accepts it,
-  for example ``security_groups: ${terraform.security_groups}`` or
-  ``environment: ${terraform.env_map}``.
+  for example ``environment: ${terraform.env_map}``.
 - Every other placeholder produces text: a string, number or boolean Terraform output,
   every ``${env.X}``, every ``${lambwright.X}``, and any placeholder with other text
   around it. Text is then converted to the field's type (``"256"`` becomes ``256``).
-  The conversion is generous: ``"256.0"`` is accepted for an integer, and ``yes``,
-  ``on`` and ``1`` for a boolean.
+  The conversion is generous: ``"256.0"`` is accepted for an integer.
 - A list or map output used inside longer text is an error that names the output.
 - An element of a list must be a single value. A list or map placeholder inside a
   list is an error and is never spliced in.

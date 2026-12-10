@@ -27,7 +27,7 @@ Enhancements
 - Add the replacements ``${lambwright.project}``, ``${lambwright.environment}``,
   ``${lambwright.function}`` (inside a Function only) and ``${lambwright.version}``, with
   the bare ``${environment}`` and ``${version}`` as aliases.
-- Add ``lambwright validate ENVIRONMENT`` with ``--config``,
+- Add ``lambwright validate ENVIRONMENT`` with ``--config`` and
   ``--shells``. It exits 0, or 2 if there are errors.
 - Placeholders can stand in for typed values. A Function setting accepts a literal, which
   is validated when the file loads (``memory: 99999`` fails at once), or a string that

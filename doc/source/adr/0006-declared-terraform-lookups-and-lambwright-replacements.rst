@@ -51,7 +51,7 @@ twice.
 - The bare ``${environment}`` and ``${version}`` remain as aliases.
 - Replacements work in the values of Function settings and their overrides, ``image``, the
   ``terraform.statefile`` URL, ``env_files`` paths and a Secret's KMS key; not in a mapping
-  key, ``project`` or ``environments`` (corrected by ADR 0008).
+  key, ``project`` or an Environment's ``profile`` or ``region`` (corrected by ADR 0008).
 - ``${env.*}`` and ``${terraform.*}`` are not replaced inside ``env_files`` paths, because
   the paths are needed before either is available (ADR 0005).
 

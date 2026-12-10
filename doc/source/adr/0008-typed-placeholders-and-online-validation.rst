@@ -45,9 +45,9 @@ rest of lambwright consumes.
 - Every other placeholder produces text: a string, number or boolean Terraform output,
   every ``${env.X}``, every ``${lambwright.X}``, and any placeholder that has other text
   around it. Pydantic then converts text to the field's type in lax mode (``"256"`` to
-  ``256``, ``"true"`` to ``True``). Lax mode is generous: ``"256.0"`` and ``"1_024"`` are
-  accepted for an integer, and ``"yes"``, ``"on"`` and ``"1"`` for a boolean. A list or map output used inside longer text is an
-  error that names the output.
+  ``256``). Lax mode is generous: ``"256.0"`` and ``"1_024"`` are accepted for an
+  integer. A list or map output used inside longer text is an error that names the
+  output.
 - An element of a list must produce a scalar. A list-valued placeholder inside a list is
   an error and is never spliced.
 - A ``null`` output means "not set", the same as leaving the key out, for a Function
