@@ -13,6 +13,8 @@ from pydantic import (
     model_validator,
 )
 
+from lambwright.models.placeholders import PLACEHOLDER
+
 #: A secret value must be exactly one ``${env.NAME}`` reference.
 _ENV_REFERENCE = re.compile(r"\$\{env\.[A-Za-z_][A-Za-z0-9_]*\}")
 #: Secret names are UPPER_SNAKE and double as environment variable names.
@@ -104,13 +106,20 @@ class SecretsBlock(BaseModel):
             The unchanged entries.
 
         Raises:
-            ValueError: If there are no entries or a name is not UPPER_SNAKE.
+            ValueError: If there are no entries, a name holds a placeholder, or
+                a name is not UPPER_SNAKE.
 
         """
         if not value:
             msg = "secrets must declare at least one secret"
             raise ValueError(msg)
         for name in value:
+            if PLACEHOLDER.search(name):
+                msg = (
+                    "a key in secrets must not contain a placeholder: "
+                    "this value is needed before the Terraform state can be read"
+                )
+                raise ValueError(msg)
             if not _SECRET_NAME.fullmatch(name):
                 msg = f"secret name {name!r} must be UPPER_SNAKE"
                 raise ValueError(msg)

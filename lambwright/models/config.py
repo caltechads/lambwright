@@ -8,7 +8,7 @@ sibling modules by what they describe; every name is re-exported here.
 
 from __future__ import annotations
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from lambwright.models.environments import EnvironmentSpec
 from lambwright.models.functions import (
@@ -22,6 +22,7 @@ from lambwright.models.secrets import (
     SecretSpec,
     _no_secrets,
 )
+from lambwright.models.literal_guard import LiteralPlaceholderGuard
 from lambwright.models.terraform import TerraformConfig
 from lambwright.models.validators import _string_to_list
 
@@ -55,3 +56,15 @@ class Config(BaseModel):
     functions: dict[str, FunctionConfig]
     #: Project-scope secrets.
     secrets: SecretsBlock = Field(default_factory=_no_secrets)
+
+    @model_validator(mode="after")
+    def _literals_where_state_is_not_yet_read(self) -> Config:
+        """
+        Refuse placeholders in values needed before the Terraform state is read.
+
+        Returns:
+            The unchanged config.
+
+        """
+        LiteralPlaceholderGuard(self).check()
+        return self

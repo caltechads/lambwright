@@ -301,3 +301,96 @@ def test_the_command_is_the_functions_handler_as_written():
     raw = {**BASE, "functions": {"hello": {"handler": "other_pkg.sub.mod.entry"}}}
     (spec,) = resolve(Config.model_validate(raw), "test", "1.0.0")
     assert spec.command == ["other_pkg.sub.mod.entry"]
+
+
+# --- placeholders refused where a literal is needed before the state is read ---
+
+REASON = "needed before the Terraform state can be read"
+TF = "${terraform.x}"
+TF_SECRET = "SUPER-TAIL"
+
+
+def _refused(path, **extra):
+    with pytest.raises(ValidationError) as exc:
+        extra_cfg = dict(extra)
+        base = {**BASE, **extra_cfg.pop("_base", {})}
+        Config.model_validate(configured({**base, **extra_cfg}))
+    text = str(exc.value)
+    assert path in text
+    assert REASON in text
+    assert TF_SECRET not in text
+    return text
+
+
+def test_terraform_placeholder_in_project_is_refused():
+    with pytest.raises(ValidationError) as exc:
+        Config.model_validate(
+            configured({**BASE, "project": "p-${terraform.x}-" + TF_SECRET})
+        )
+    assert "project" in str(exc.value) and REASON in str(exc.value)
+    assert TF_SECRET not in str(exc.value)
+
+
+@pytest.mark.parametrize("field", ["profile", "region"])
+def test_terraform_placeholder_in_environment_profile_region_is_refused(field):
+    envs = {"prod": {"profile": "y", field: "${terraform.x}" + TF_SECRET}}
+    _refused(f"environments.prod.{field}", environments=envs)
+
+
+def test_environment_env_files_refuse_env_and_terraform():
+    for bad in ("${env.HOME}" + TF_SECRET, "${terraform.x}" + TF_SECRET):
+        envs = {"prod": {"profile": "y", "env_files": ["ok", bad]}}
+        _refused("environments.prod.env_files[1]", environments=envs)
+
+
+def test_function_env_files_refuse_env_and_terraform():
+    fns = {"hello": {"env_files": ["${env.HOME}" + TF_SECRET]}}
+    _refused("functions.hello.env_files[0]", functions=fns)
+
+
+def test_env_files_still_allow_lambwright_environment():
+    envs = {"prod": {"profile": "y", "env_files": ["${lambwright.environment}.env"]}}
+    fns = {"hello": {"env_files": ["${lambwright.environment}.env"]}}
+    make(environments=envs, functions=fns)
+
+
+@pytest.mark.parametrize("field", ["profile", "region"])
+def test_terraform_block_profile_region_refuse_terraform(field):
+    tf = {"statefile": "s3://b/k", field: "${terraform.x}" + TF_SECRET}
+    _refused(f"terraform.{field}", terraform=tf)
+
+
+@pytest.mark.parametrize("bad", ["${env.A}", "${terraform.x}"])
+def test_statefile_refuses_env_and_terraform(bad):
+    _refused("terraform.statefile", terraform={"statefile": f"s3://b/{bad}{TF_SECRET}"})
+
+
+def test_statefile_still_allows_lambwright_environment():
+    make(terraform={"statefile": "s3://b/${lambwright.environment}/k"})
+
+
+def test_secret_name_with_placeholder_is_refused():
+    _refused("secrets", secrets={"${env.X}": "${env.Y}"})
+
+
+def test_function_secret_name_with_placeholder_is_refused():
+    fns = {"hello": {"secrets": {"A_${env.X}": "${env.Y}"}}}
+    _refused("functions.hello.secrets", functions=fns)
+
+
+def test_mapping_keys_with_placeholders_are_refused():
+    _refused("environment", functions={"hello": {"environment": {"A_${env.X}": "v"}}})
+    with pytest.raises(ValidationError, match="terraform.lookups"):
+        make(terraform={"statefile": "s3://b/k", "lookups": {"a_${env.X}": "o"}})
+    _refused("environments", environments={"${env.X}": {"profile": "y"}})
+    _refused("functions", functions={"${env.X}": {}})
+
+
+def test_terraform_placeholder_still_allowed_in_secret_kms_keys():
+    make(
+        terraform={"statefile": "s3://b/k", "lookups": {"k": "o"}},
+        secrets={
+            "default_kms_key_arn": "${terraform.k}",
+            "A": {"value": "${env.A}", "kms_key_arn": "${terraform.k}"},
+        },
+    )
