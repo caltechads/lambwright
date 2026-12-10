@@ -410,7 +410,10 @@ class StateReadMessage:
         profile = (
             f"profile {cfg.profile!r} (from terraform.profile)"
             if cfg.profile
-            else "the default AWS credential chain (terraform.profile is not set)"
+            else (
+                "the default AWS credential chain (terraform.profile is not set; "
+                "AWS_PROFILE, if set, picks the profile)"
+            )
         )
         region = (
             f"region {cfg.region!r} (from terraform.region)"
@@ -463,8 +466,18 @@ class StateReadMessage:
         who = f"--profile {profile} " if profile else ""
         table = {
             "no_profile": (
-                f"profile {profile!r} is not configured",
-                f"add [profile {profile}] to ~/.aws/config, or fix terraform.profile",
+                (
+                    f"profile {profile!r} is not configured"
+                    if profile
+                    else "the profile named by AWS_PROFILE is not configured "
+                    "(terraform.profile is not set)"
+                ),
+                (
+                    f"add [profile {profile}] to ~/.aws/config "
+                    "or fix terraform.profile"
+                    if profile
+                    else "unset AWS_PROFILE or set terraform.profile"
+                ),
             ),
             "no_credentials": (
                 "no credentials were found",

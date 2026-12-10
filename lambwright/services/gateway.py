@@ -448,8 +448,14 @@ _KIND_BY_CODE: dict[str, Literal["expired", "no_bucket", "no_key_or_denied"]] = 
     "NoSuchKey": "no_key_or_denied",
     "403": "no_key_or_denied",
 }
-#: What looks like an AWS access key id; masked before an error text is kept.
-_ACCESS_KEY = re.compile(r"\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{12,}\b")
+#: Shapes of an access key id, a secret key and a session token; masked before an
+#: AWS error text is kept.
+_SECRET_SHAPES = (
+    re.compile(r"\b(?:AKIA|ASIA|AIDA|AROA)[A-Z0-9]{12,}\b"),
+    re.compile(r"(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])"),
+    re.compile(r"\b(?:FQoG|IQo)[A-Za-z0-9/+=_-]+"),
+    re.compile(r"\S{100,}"),
+)
 
 
 class BotocraftStateGateway:
@@ -458,24 +464,26 @@ class BotocraftStateGateway:
     @staticmethod
     def _detail(err: Exception) -> str:
         """
-        Describe an unexpected AWS error without any key id.
+        Describe an unexpected AWS error without any secret.
 
         Args:
             err: The botocore error.
 
         Returns:
-            The AWS error code and message, or the exception text, with anything
-            shaped like an access key id masked.
+            For a ``ClientError``, its code and message with anything shaped like
+            a key id, secret key or token masked; for any other botocore error,
+            only its class name (and provider), never its text.
 
         """
-        response = getattr(err, "response", None) or {}
-        error = response.get("Error", {})
-        text = (
-            f"{error.get('Code', '')}: {error.get('Message', '')}"
-            if error.get("Code")
-            else str(err)
-        )
-        return _ACCESS_KEY.sub("***", text)
+        error = (getattr(err, "response", None) or {}).get("Error", {})
+        if not error.get("Code"):
+            provider = getattr(err, "provider", None)
+            name = type(err).__name__
+            return f"{name} (provider {provider})" if provider else name
+        text = f"{error['Code']}: {error.get('Message', '')}"
+        for pattern in _SECRET_SHAPES:
+            text = pattern.sub("***", text)
+        return text
 
     @classmethod
     def _classify(cls, err: Exception) -> StateAccessError:

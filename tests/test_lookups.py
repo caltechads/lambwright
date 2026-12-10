@@ -274,7 +274,11 @@ def test_non_sensitive_map_not_masked():
 
 # --- unreadable state: one diagnostic message -------------------------------
 
+from botocore.exceptions import ClientError, CredentialRetrievalError
+from botocraft.services.s3 import S3Object
+
 from lambwright.exc import StateAccessError, StateReadError
+from lambwright.services.gateway import BotocraftStateGateway
 
 
 class FailingGateway:
@@ -347,10 +351,46 @@ def test_no_key_or_denied_names_both_causes():
     assert "access is denied" in msg
 
 
-def test_fake_access_key_never_reaches_message():
-    key = "AKIAABCDEFGHIJKLMNOP"
-    gw = FailingGateway(StateAccessError("other", f"bad {key}".replace(key, "***")))
-    assert key not in _message(gw)
+SECRET40 = "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"
+TOKEN = "FQoGZXIvYXdzE" + "A" * 120
+
+
+@pytest.mark.parametrize(
+    "exc",
+    [
+        ClientError(
+            {"Error": {"Code": "Weird", "Message": "bad AKIAABCDEFGHIJKLMNOP"}}, "Get"
+        ),
+        ClientError({"Error": {"Code": "Weird", "Message": f"key {SECRET40}"}}, "Get"),
+        ClientError(
+            {"Error": {"Code": "InvalidToken", "Message": f"token {TOKEN}"}}, "Get"
+        ),
+        CredentialRetrievalError(provider="process", error_msg=f"stderr {SECRET40}"),
+    ],
+)
+def test_secrets_never_reach_message_through_real_gateway(monkeypatch, exc):
+    def contents(self, *_a, **_k):
+        raise exc
+
+    monkeypatch.setattr(S3Object, "contents", contents)
+    monkeypatch.setattr(S3Object, "set_session", lambda _self, _s: None)
+    monkeypatch.setattr("boto3.Session", lambda **_k: object())
+    msg = _message(BotocraftStateGateway(), profile="tf")
+    for secret in ("AKIAABCDEFGHIJKLMNOP", SECRET40, TOKEN, "FQoGZXIv"):
+        assert secret not in msg
+    assert "reason:" in msg
+
+
+def test_bad_aws_profile_env_never_prints_none(monkeypatch, tmp_path):
+    cfg = tmp_path / "config"
+    cfg.write_text("[default]\nregion = us-east-1\n")
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(cfg))
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "none"))
+    monkeypatch.setenv("AWS_PROFILE", "ghost")
+    msg = _message(BotocraftStateGateway())
+    assert "None" not in msg
+    assert "AWS_PROFILE" in msg
+    assert "unset AWS_PROFILE or set terraform.profile" in msg
 
 
 def test_invalid_json_says_not_a_state_file_and_hides_body():
