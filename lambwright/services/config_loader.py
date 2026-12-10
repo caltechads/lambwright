@@ -186,6 +186,56 @@ def _walk(node: Any, values: dict[str, str], state: LookupReader | None = None) 
     return node
 
 
+def _mentions_terraform(node: object) -> bool:
+    """
+    Tell whether any string under ``node`` holds ``${terraform.``.
+
+    Args:
+        node: A dumped model: strings, lists and mappings.
+
+    Returns:
+        ``True`` if a string anywhere under it mentions the namespace.
+
+    """
+    if isinstance(node, str):
+        return "${terraform." in node
+    if isinstance(node, dict):
+        return any(_mentions_terraform(v) for v in node.values())
+    if isinstance(node, (list, tuple)):
+        return any(_mentions_terraform(v) for v in node)
+    return False
+
+
+def uses_terraform(config: Config, environment: str) -> bool:
+    """
+    Tell whether resolving ``environment`` would read ``${terraform.X}``.
+
+    Looks at the Image, each Function's settings with the override for
+    ``environment`` (no other Environment's), and every Secret's KMS keys.
+
+    Args:
+        config: The loaded file.
+        environment: Environment name.
+
+    Returns:
+        ``True`` if any of those holds a ``${terraform.`` placeholder.
+
+    """
+    blocks = [config.secrets, *(fn.secrets for fn in config.functions.values())]
+    nodes: list[object] = [config.image]
+    for block in blocks:
+        nodes.append(block.default_kms_key_arn)
+        nodes.extend(entry.kms_key_arn for entry in block.entries.values())
+    for fn in config.functions.values():
+        nodes.append(
+            fn.model_dump(exclude={"per_environment_overrides", "secrets", "env_files"})
+        )
+        override = fn.per_environment_overrides.get(environment)
+        if override:
+            nodes.append(override.model_dump(exclude_none=True))
+    return any(_mentions_terraform(n) for n in nodes)
+
+
 def function_name(project: str, environment: str, name: str) -> str:
     """
     Build the Lambda function name of a Function in an Environment.

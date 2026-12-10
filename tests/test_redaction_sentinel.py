@@ -15,8 +15,8 @@ from rich.console import Console
 from lambwright.cli import plan as plan_cli
 from lambwright.cli import release as release_cli
 from lambwright.cli import secrets as secrets_cli
-from lambwright.cli import validate as validate_cli
 from lambwright.cli import utils as cli_utils
+from lambwright.cli import validate as validate_cli
 from lambwright.cli.cli import cli
 from lambwright.services.gateway import AliasState, LiveConfiguration
 from lambwright.services.lookups import LookupValues, Output
@@ -88,9 +88,7 @@ PLACES = {
 
 COMMANDS = {
     "validate": ["validate", "test"],
-    "validate-terraform": ["validate", "test", "--terraform"],
     "validate-shells": ["validate", "test", "--shells"],
-    "validate-both": ["validate", "test", "--terraform", "--shells"],
     "plan": ["plan", "test"],
     "status": ["status", "test"],
     "release": ["release", "test"],
@@ -365,8 +363,7 @@ class ExplodingEverything(FakeGateway):
 READ_COMMANDS = {
     "plan": ["plan", "test"],
     "status": ["status", "test"],
-    # --terraform: without it no value is read, so none can be known to mask.
-    "validate": ["validate", "test", "--terraform", "--shells"],
+    "validate": ["validate", "test", "--shells"],
 }
 
 

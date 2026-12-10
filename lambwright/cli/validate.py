@@ -27,16 +27,14 @@ def schema() -> None:
 @cli.command(help="Check lambwright.yml for an Environment; change nothing.")
 @click.argument("environment")
 @click.option("--config", "config_file", default="lambwright.yml", show_default=True)
-@click.option("--terraform", is_flag=True, help="Read the statefile and check Lookups.")
 @click.option("--shells", is_flag=True, help="Check Shells and live Aliases in AWS.")
-def validate(environment, config_file, terraform, shells):
+def validate(environment, config_file, shells):
     """
     Print problems; exit 2 if any is an error.
 
     Args:
         environment: The Environment name.
         config_file: Path to the configuration file.
-        terraform: Read the statefile and check Lookups.
         shells: Check Shells and live Aliases in AWS.
 
     """
@@ -62,7 +60,7 @@ def validate(environment, config_file, terraform, shells):
 
         redactor.mask = mask
         problems = service.check(
-            config, environment, version, env_values, terraform=terraform, shells=shells
+            config, environment, version, env_values, shells=shells
         )
         for problem in problems:
             colour = "red" if problem.level == "error" else "yellow"

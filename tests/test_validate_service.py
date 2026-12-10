@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from lambwright.exc import StateAccessError
 from lambwright.models.config import Config
 from lambwright.services.env_files import EnvValues
 from lambwright.services.gateway import AliasState
@@ -84,31 +85,106 @@ def test_unresolved_env_placeholder_is_an_error():
     assert not errors(ValidateService().check(cfg, "test", "1.0.0", env))
 
 
-def test_lookup_skipped_without_terraform_flag():
-    cfg = make(env={"X": "${terraform.repo}"}, terraform=True)
-    lk, gw = lookups(cfg)
-    probs = ValidateService(lk).check(cfg, "test", "1.0.0")
-    assert not errors(probs)
-    assert gw.calls == []
-    assert any("not checked" in p.message and "repo" in p.message for p in probs)
-
-
-def test_lookup_checked_with_flag():
+def test_lookup_is_always_checked():
     cfg = make(env={"X": "${terraform.repo}", "Y": "${terraform.nope}"}, terraform=True)
     lk, gw = lookups(cfg)
-    probs = ValidateService(lk).check(cfg, "test", "1.0.0", terraform=True)
+    probs = ValidateService(lk).check(cfg, "test", "1.0.0")
     assert len(gw.calls) == 1
     assert any("nope" in p.message for p in errors(probs))
     ok = make(env={"X": "${terraform.repo}"}, terraform=True)
     lk, _ = lookups(ok)
-    assert not errors(ValidateService(lk).check(ok, "test", "1.0.0", terraform=True))
+    assert not errors(ValidateService(lk).check(ok, "test", "1.0.0"))
 
 
 def test_no_terraform_placeholder_makes_no_s3_call():
     cfg = make(terraform=True)
     lk, gw = lookups(cfg)
-    ValidateService(lk).check(cfg, "test", "1.0.0", terraform=True)
+    ValidateService(lk).check(cfg, "test", "1.0.0")
     assert gw.calls == []
+
+
+class DeniedStateGateway:
+    """A state gateway whose read always fails."""
+
+    def __init__(self):
+        self.calls = 0
+
+    def read(self, bucket, key, profile, region):
+        self.calls += 1
+        raise StateAccessError("no_key_or_denied", "AccessDenied")
+
+
+def test_unreadable_state_is_the_only_problem():
+    cfg = make(env={"X": "${terraform.repo}", "Y": "${env.NOPE}"}, terraform=True)
+    gw = DeniedStateGateway()
+    service = ValidateService(TerraformLookups(cfg.terraform, gw))
+    probs = service.check(cfg, "test", "1.0.0", EnvValues({}, {}))
+    assert [p.level for p in probs] == ["error"]
+    assert "terraform" in probs[0].message.lower() or "state" in probs[0].message
+    assert gw.calls == 1
+
+
+def test_unreadable_state_hides_an_invalid_function_name():
+    cfg = make(env={"X": "${terraform.repo}"}, terraform=True)
+    cfg.functions["bad name!"] = cfg.functions.pop("a")
+    gw = DeniedStateGateway()
+    probs = ValidateService(TerraformLookups(cfg.terraform, gw)).check(
+        cfg, "test", "1.0.0"
+    )
+    assert len(probs) == 1
+    assert "bad name" not in probs[0].message
+
+
+def test_missing_output_is_the_only_problem():
+    cfg = make(env={"X": "${terraform.nope}", "Y": "${env.NOPE}"}, terraform=True)
+    lk, gw = lookups(cfg)
+    probs = ValidateService(lk).check(cfg, "test", "1.0.0", EnvValues({}, {}))
+    assert len(probs) == 1
+    assert "nope" in probs[0].message
+    assert "s3cr3t-value" not in probs[0].message
+    assert len(gw.calls) == 1
+
+
+def test_state_is_read_once_for_image_and_functions():
+    cfg = make(env={"X": "${terraform.repo}", "Y": "${terraform.tok}"}, terraform=True)
+    cfg.image = "${terraform.repo}:${version}"
+    lk, gw = lookups(cfg)
+    assert not errors(ValidateService(lk).check(cfg, "test", "1.0.0"))
+    assert len(gw.calls) == 1
+
+
+def test_placeholder_only_in_another_environments_override_makes_no_call():
+    cfg = make(
+        terraform=True,
+        fn={
+            "per_environment_overrides": {
+                "prod": {"environment": {"X": "${terraform.repo}"}}
+            }
+        },
+    )
+    lk, gw = lookups(cfg)
+    assert not errors(ValidateService(lk).check(cfg, "test", "1.0.0"))
+    assert gw.calls == []
+
+
+def test_placeholder_in_this_environments_override_reads_the_state():
+    cfg = make(
+        terraform=True,
+        fn={
+            "per_environment_overrides": {
+                "test": {"environment": {"X": "${terraform.repo}"}}
+            }
+        },
+    )
+    lk, gw = lookups(cfg)
+    assert not errors(ValidateService(lk).check(cfg, "test", "1.0.0"))
+    assert len(gw.calls) == 1
+
+
+def test_placeholder_without_terraform_block_is_an_ordinary_problem():
+    cfg = make(env={"X": "${terraform.repo}", "Y": "${env.NOPE}"})
+    probs = ValidateService().check(cfg, "test", "1.0.0", EnvValues({}, {}))
+    assert any("no terraform block" in p.message for p in probs)
 
 
 def test_missing_shell_is_an_error():
@@ -153,7 +229,7 @@ def test_sensitive_value_not_in_problems():
         env={"X": "${terraform.tok}", "N": "${terraform.missing}"}, terraform=True
     )
     lk, _ = lookups(cfg)
-    probs = ValidateService(lk).check(cfg, "test", "1.0.0", terraform=True)
+    probs = ValidateService(lk).check(cfg, "test", "1.0.0")
     assert errors(probs)
     assert all("s3cr3t-value" not in p.message for p in probs)
 

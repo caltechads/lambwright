@@ -78,14 +78,14 @@ validate
 .. code-block:: bash
 
     lambwright validate test
-    lambwright validate test --terraform --shells
+    lambwright validate test --shells
 
 Resolves every placeholder for the Environment and prints each problem as
 ``error`` or ``warning``, or ``ok``. It exits 2 if there is any error.
 
-- Without ``--terraform`` the statefile is not read, and each ``${terraform.X}``
-  is reported as a warning ("not checked").
-- ``--terraform`` reads the statefile and checks the declared Lookups.
+- When the Environment uses ``${terraform.X}``, the statefile is always read and
+  the declared Lookups are checked, so AWS access is needed. If the state cannot
+  be read, or lacks an output, that is the only problem printed.
 - ``--shells`` checks that each Function's Shell and ``live`` Alias exist in AWS, and
   warns about Functions in AWS that the file does not list.
 

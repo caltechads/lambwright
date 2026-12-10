@@ -7,12 +7,13 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import ValidationError
 
-from lambwright.exc import ConfigurationError
-from lambwright.services.config_loader import resolve
+from lambwright.exc import ConfigurationError, StateReadError
+from lambwright.services.config_loader import resolve, uses_terraform
 from lambwright.services.function_names import (
     check_function_name,
     check_project_name,
 )
+from lambwright.services.replacements import ReplacementValues
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -43,74 +44,16 @@ class Problem:
     message: str
 
 
-class _SkippedLookups:
-    """Stands in for the statefile: reads nothing and remembers the names asked for."""
-
-    def __init__(self) -> None:
-        """Start with no names."""
-        self.names: set[str] = set()
-
-    def load(self, replacements: Mapping[str, str]) -> LookupReader:  # noqa: ARG002
-        """
-        Pretend to read the state.
-
-        Args:
-            replacements: Ignored.
-
-        Returns:
-            This object, which also answers ``get``.
-
-        """
-        return self
-
-    def get(self, name: str) -> str:
-        """
-        Record a Lookup and answer with a placeholder.
-
-        Args:
-            name: The ``NAME`` of ``${terraform.NAME}``.
-
-        Returns:
-            A stand-in value.
-
-        """
-        self.names.add(name)
-        return f"<terraform.{name}>"
-
-    def get_typed(self, name: str) -> object:
-        """
-        Record a Lookup and answer with the same stand-in as ``get``.
-
-        Args:
-            name: The ``NAME`` of ``${terraform.NAME}``.
-
-        Returns:
-            A stand-in value.
-
-        """
-        return self.get(name)
-
-    def redact(self, text: str) -> str:
-        """
-        Return the text unchanged; nothing was read.
-
-        Args:
-            text: Any text.
-
-        Returns:
-            The same text.
-
-        """
-        return text
-
-
 class RecordingLookups:
     """Passes reads to the real Lookups and keeps the values for redaction."""
 
     def __init__(self, inner: Lookups) -> None:
         """Wrap the real Lookups."""
         self._inner = inner
+        #: The reader of the last read, or ``None`` before one.
         self.values: LookupReader | None = None
+        #: The replacements ``values`` was read with.
+        self._replacements: Mapping[str, str] | None = None
 
     def load(self, replacements: Mapping[str, str]) -> LookupReader:
         """
@@ -120,10 +63,12 @@ class RecordingLookups:
             replacements: Replacements for the statefile URL.
 
         Returns:
-            The declared Lookups.
+            The declared Lookups; the same reader again for the same replacements.
 
         """
-        self.values = self._inner.load(replacements)
+        if self.values is None or self._replacements != replacements:
+            self.values = self._inner.load(replacements)
+            self._replacements = replacements
         return self.values
 
     def redact(self, text: str) -> str:
@@ -161,7 +106,7 @@ class ValidateService:
     Reports what would stop ``release`` from working, and changes nothing.
 
     Args:
-        lookups: Reads the statefile; needed only for ``terraform=True``.
+        lookups: Reads the statefile; needed when the file uses ``${terraform.X}``.
         gateway: Reads Lambda; needed only for ``shells=True``.
 
     """
@@ -189,18 +134,21 @@ class ValidateService:
         """
         return self._recording.redact(text) if self._recording else text
 
-    def check(  # noqa: PLR0913
+    def check(
         self,
         config: Config,
         environment: str,
         version: str,
         env: EnvSource | None = None,
         *,
-        terraform: bool = False,
         shells: bool = False,
     ) -> list[Problem]:
         """
         Check the file for one Environment.
+
+        Reads the statefile first when the Environment uses ``${terraform.X}``.
+        If the state cannot be read, or lacks an output a Lookup needs, that is
+        the only problem returned, so it cannot get lost among others.
 
         Args:
             config: The loaded file.
@@ -209,27 +157,51 @@ class ValidateService:
             env: Each Function's values for ``${env.X}``, from its Env files.
 
         Keyword Args:
-            terraform: Read the statefile and check ``${terraform.*}``; otherwise
-                those are reported as not checked.
             shells: Check each Function's Shell and ``live`` Alias in AWS.
 
         Returns:
             Every problem found; empty when all is well.
 
         """
-        problems: list[Problem] = []
-        specs = self._resolve(config, environment, version, env, terraform, problems)
+        try:
+            self._read_state(config, environment, version)
+            problems: list[Problem] = []
+            specs = self._resolve(config, environment, version, env, problems)
+        except StateReadError as exc:
+            return [Problem("error", self.redact(str(exc)))]
         if specs is not None and shells and self._gateway is not None:
             problems.extend(self._check_shells(config, environment, specs))
         return problems
 
-    def _resolve(  # noqa: PLR0913, PLR0917
+    def _read_state(self, config: Config, environment: str, version: str) -> None:
+        """
+        Read the statefile now if this Environment's settings use it.
+
+        Args:
+            config: The loaded file.
+            environment: Environment name.
+            version: The project version.
+
+        Raises:
+            StateReadError: If the state cannot be read.
+
+        """
+        if (
+            self._recording is None
+            or config.terraform is None
+            or environment not in config.environments
+            or not uses_terraform(config, environment)
+        ):
+            return
+        replacements = ReplacementValues(config.project, environment, version)
+        self._recording.load(replacements.values())
+
+    def _resolve(
         self,
         config: Config,
         environment: str,
         version: str,
         env: EnvSource | None,
-        terraform: bool,
         problems: list[Problem],
     ) -> list[FunctionSpec] | None:
         """
@@ -240,12 +212,14 @@ class ValidateService:
             environment: Environment name.
             version: The project version.
             env: Each Function's values for ``${env.X}``.
-            terraform: Whether to read the statefile.
             problems: Where problems are appended.
 
         Returns:
             The specs, or ``None`` if resolution failed or a function name is
             not one AWS Lambda accepts (every Function's is reported).
+
+        Raises:
+            StateReadError: If the state lacks an output a Lookup needs.
 
         """
         if environment in config.environments:
@@ -257,28 +231,18 @@ class ValidateService:
             if names:
                 problems.extend(Problem("error", text) for text in names)
                 return None
-        skipped = _SkippedLookups()
-        recording = self._recording
-        use_real = terraform and recording is not None
-        lookups: Lookups | None = recording if use_real else skipped
-        if config.terraform is None:
-            lookups = None
+        lookups: Lookups | None = self._recording if config.terraform else None
         try:
-            specs = resolve(config, environment, version, env, lookups)
+            return resolve(config, environment, version, env, lookups)
+        except StateReadError:
+            raise
         except ConfigurationError as exc:
-            text = recording.redact(str(exc)) if recording else str(exc)
-            problems.append(Problem("error", text))
-            return None
+            problems.append(Problem("error", self.redact(str(exc))))
         except ValidationError as exc:
             problems.append(
                 Problem("error", f"invalid function: {validation_locations(exc)}")
             )
-            return None
-        problems.extend(
-            Problem("warning", f"${{terraform.{n}}} not checked (use --terraform)")
-            for n in sorted(skipped.names)
-        )
-        return specs
+        return None
 
     def _check_shells(
         self, config: Config, environment: str, specs: list[FunctionSpec]

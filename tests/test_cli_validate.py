@@ -26,23 +26,43 @@ def write(tmp_path, env, terraform=False):
     return str(tmp_path / "lambwright.yml")
 
 
-def test_exit_2_on_error_and_0_on_warning_only(runner, tmp_path):
+def test_exit_2_on_error_and_0_when_state_checks_out(runner, tmp_path, monkeypatch):
     bad = write(tmp_path, {"X": "${env.MISSING}"})
     result = runner.invoke(cli, ["validate", "test", "--config", bad])
     assert result.exit_code == 2
     assert "MISSING" in result.output
 
+    fake = FakeStateGateway({"token": {"value": "s3cr3t-value", "sensitive": True}})
+    monkeypatch.setattr(validate_cli, "BotocraftStateGateway", lambda: fake)
     good = write(tmp_path, {"X": "${terraform.tok}"}, terraform=True)
     result = runner.invoke(cli, ["validate", "test", "--config", good])
     assert result.exit_code == 0
-    assert "not checked" in result.output
+    assert fake.calls
 
 
 def test_sensitive_value_not_printed(runner, tmp_path, monkeypatch):
     fake = FakeStateGateway({"token": {"value": "s3cr3t-value", "sensitive": True}})
     monkeypatch.setattr(validate_cli, "BotocraftStateGateway", lambda: fake)
     cfg = write(tmp_path, {"X": "${terraform.tok}", "Y": "${env.NOPE}"}, terraform=True)
-    result = runner.invoke(cli, ["validate", "test", "--config", cfg, "--terraform"])
+    result = runner.invoke(cli, ["validate", "test", "--config", cfg])
     assert result.exit_code == 2
     assert fake.calls
     assert "s3cr3t-value" not in result.output
+
+
+def test_terraform_flag_is_gone(runner, tmp_path):
+    cfg = write(tmp_path, {})
+    result = runner.invoke(cli, ["validate", "test", "--config", cfg, "--terraform"])
+    assert result.exit_code == 2
+    assert "No such option" in result.output
+
+
+def test_schema_needs_no_gateway(runner, monkeypatch):
+    def boom():
+        raise AssertionError("schema must not touch AWS")
+
+    monkeypatch.setattr(validate_cli, "BotocraftStateGateway", boom)
+    monkeypatch.setattr(validate_cli, "BotocraftGateway", boom)
+    result = runner.invoke(cli, ["schema"])
+    assert result.exit_code == 0
+    assert '"project"' in result.output

@@ -14,7 +14,7 @@ from lambwright.services.lookups import (
     TerraformLookups,
     statefile_location,
 )
-from lambwright.services.validate_service import RecordingLookups, _SkippedLookups
+from lambwright.services.validate_service import RecordingLookups
 from tests.fakes import FakeStateGateway
 
 REPL = {"lambwright.environment": "prod", "lambwright.project": "p"}
@@ -162,9 +162,8 @@ def test_recording_and_terraform_lookups_satisfy_the_protocol() -> None:
     # mypy checks these assignments; at runtime they just have to work.
     a: Lookups = real
     b: Lookups = RecordingLookups(real)
-    c: Lookups = _SkippedLookups()
-    reader: LookupReader = c.load(REPL)
-    assert (a, b) and reader.redact("x") == "x"
+    reader: LookupReader = b.load(REPL)
+    assert a and reader.redact("x") == "x"
 
 
 def test_get_typed_returns_list_and_none():
@@ -218,10 +217,12 @@ def test_lookup_values_builds_without_available():
     assert v.get("A") == "x"
 
 
-def test_skipped_lookups_get_typed_returns_standin_text():
-    s = _SkippedLookups()
-    assert s.get_typed("X") == "<terraform.X>"
-    assert s.names == {"X"}
+def test_recording_lookups_reads_the_state_once_per_replacements():
+    gw = FakeStateGateway({})
+    cfg = TerraformConfig(statefile="s3://bkt/tf.tfstate", lookups={})
+    rec = RecordingLookups(TerraformLookups(cfg, gw))
+    assert rec.load(REPL) is rec.load(REPL)
+    assert len(gw.calls) == 1
 
 
 SENSITIVE_MAP = {"DB": "p@ss", "PORT": 5432, "N": 7, "ON": True}
