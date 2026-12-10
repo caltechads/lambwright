@@ -18,6 +18,7 @@ lambwright
    overview/ownership
    overview/usage
    overview/secrets
+   overview/project_file
    overview/configuration
    overview/faq
 
@@ -71,7 +72,7 @@ To get started with lambwright:
 1. **Installation**: Follow the :doc:`/overview/installation` guide
 2. **Quick Start**: See the :doc:`/overview/quickstart` guide for basic usage
 3. **Usage Guide**: Learn about commands and options in :doc:`/overview/usage`
-4. **Configuration**: Learn about configuration options in :doc:`/overview/configuration`
+4. **Configuration**: Learn about the project file in :doc:`/overview/project_file` and the tool's own settings in :doc:`/overview/configuration`
 5. **FAQ**: Check the :doc:`/overview/faq` section for common questions and troubleshooting
 
 For developers, see the :doc:`/runbook/contributing`, :doc:`/runbook/coding_standards`, and :doc:`/runbook/post_cookiecutter_steps` guides.

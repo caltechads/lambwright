@@ -26,10 +26,10 @@ Example
     secrets:                                          # project scope
       default_kms_key_arn: ${terraform.kms_key_arn}   # required
       DB_PASSWORD: ${env.DB_PASSWORD}
-      LEGACY_TOKEN: {value: ${env.LEGACY_TOKEN}, kms_key_arn: ${terraform.other_key_arn}}
+      LEGACY_TOKEN: {value: "${env.LEGACY_TOKEN}", kms_key_arn: "${terraform.other_key_arn}"}
     functions:
       hello:
-        env_files: [.env.hello.${lambwright.environment}]   # added after the Environment's
+        env_files: [".env.hello.${lambwright.environment}"]   # added after the Environment's
         secrets:                                      # Function scope
           API_KEY: ${env.API_KEY}                     # may also set default_kms_key_arn
 
