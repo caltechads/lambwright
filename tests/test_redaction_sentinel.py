@@ -19,6 +19,7 @@ from lambwright.cli import validate as validate_cli
 from lambwright.cli import utils as cli_utils
 from lambwright.cli.cli import cli
 from lambwright.services.gateway import AliasState, LiveConfiguration
+from lambwright.services.lookups import LookupValues, Output
 from tests.fakes import FakeParameterGateway, FakeStateGateway, configured
 
 SENTINEL = "SENTINEL-s3cr3t-9f2"
@@ -778,3 +779,12 @@ def test_resolve_error_control_shows_the_env_value_without_the_mask(
     )  # fmt: skip
     assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
     assert ENV_SENTINEL in _everything(seen)
+
+
+def test_sensitive_list_and_map_leaves_never_survive_any_rendering():
+    value = {"db": [SENTINEL, {"pw": SENTINEL + "-2"}], "port": 54321}
+    values = LookupValues({"T": "token"}, {"token": Output(value, sensitive=True)})
+    for text in (str(value), repr(value), json.dumps(value), json.dumps([value])):
+        masked = values.redact(text)
+        assert SENTINEL not in masked
+        assert "54321" not in masked

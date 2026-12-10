@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 from dataclasses import dataclass, field
@@ -82,6 +83,16 @@ class LookupReader(Protocol):
         """
         ...
 
+    def get_typed(self, name: str) -> object:
+        """
+        Return the decoded JSON value of one Lookup.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        """
+        ...
+
 
 class Lookups(Protocol):
     """A source of Lookups: real, recording or skipped."""
@@ -132,6 +143,70 @@ def _as_text(value: object) -> str | None:
     return None
 
 
+#: A number is masked only when its text is at least this long; a shorter one
+#: (``7``) would corrupt unrelated JSON.
+_MIN_NUMBER_MASK_LENGTH = 4
+
+#: How many output names the not-in-state error lists.
+_MAX_AVAILABLE_SHOWN = 5
+
+
+def _leaf_texts(value: object) -> set[str]:
+    """
+    Collect the texts to mask from inside a list or map.
+
+    Args:
+        value: A decoded JSON value.
+
+    Returns:
+        Every string leaf and every number leaf whose text is 4+ characters.
+        Map keys, booleans and null are not collected.
+
+    """
+    if isinstance(value, bool) or value is None:
+        return set()
+    if isinstance(value, str):
+        return {value}
+    if isinstance(value, int | float):
+        text = str(value)
+        return {text} if len(text) >= _MIN_NUMBER_MASK_LENGTH else set()
+    if isinstance(value, dict):
+        value = list(value.values())
+    found: set[str] = set()
+    for child in value if isinstance(value, list) else ():
+        found |= _leaf_texts(child)
+    return found
+
+
+def _secret_forms(value: object) -> set[str]:
+    """
+    Every text of a sensitive output that must be masked, in all escapes.
+
+    Args:
+        value: The decoded JSON value of a sensitive output.
+
+    Returns:
+        The raw, ``repr()``-escaped and JSON-escaped forms of each text.
+
+    """
+    if isinstance(value, dict | list):
+        texts = _leaf_texts(value)
+    else:
+        text = _as_text(value)
+        texts = {text} if text else set()
+    return {
+        form
+        for t in texts
+        if t
+        for form in (
+            t,
+            repr(t)[1:-1],
+            json.dumps(t)[1:-1],
+            json.dumps(t, ensure_ascii=False)[1:-1],
+        )
+    }
+
+
 @dataclass(frozen=True)
 class LookupValues:
     """
@@ -140,6 +215,7 @@ class LookupValues:
     Args:
         declared: ``NAME`` mapped to the output name.
         outputs: Declared outputs present in the state.
+        available: Names, never values, of every output in the state.
 
     """
 
@@ -147,6 +223,54 @@ class LookupValues:
     declared: Mapping[str, str]
     #: Declared outputs present in the state.
     outputs: Mapping[str, Output] = field(repr=False)
+    #: Names, never values, of every output in the state.
+    available: frozenset[str] = frozenset()
+
+    def get_typed(self, name: str) -> object:
+        """
+        Return the decoded JSON value of one Lookup.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        Returns:
+            The value: a string, number, bool, list, map or ``None``.
+
+        Raises:
+            ConfigurationError: If the name is undeclared or the output is
+                absent from the state.
+
+        """
+        if name not in self.declared:
+            known = ", ".join(sorted(self.declared)) or "none"
+            msg = f"unknown lookup {name!r}; declared: {known}"
+            raise ConfigurationError(msg)
+        output_name = self.declared[name]
+        if output_name not in self.outputs:
+            msg = (
+                f"terraform output {output_name!r} (lookup {name!r}) "
+                "is not in the statefile"
+            )
+            if self.available:
+                msg += f"; available: {self._closest(output_name)}"
+            raise ConfigurationError(msg)
+        return self.outputs[output_name].value
+
+    def _closest(self, output_name: str) -> str:
+        """
+        Name the state's outputs nearest to a missing one.
+
+        Args:
+            output_name: The output that is not in the state.
+
+        Returns:
+            Up to five names, closest first; never values.
+
+        """
+        close = difflib.get_close_matches(
+            output_name, sorted(self.available), n=_MAX_AVAILABLE_SHOWN, cutoff=0
+        )
+        return ", ".join(close)
 
     def get(self, name: str) -> str:
         """
@@ -160,23 +284,16 @@ class LookupValues:
 
         Raises:
             ConfigurationError: If the name is undeclared, the output is absent,
-                or the output is a list or map.
+                or the output is a list, map or null.
 
         """
-        if name not in self.declared:
-            known = ", ".join(sorted(self.declared)) or "none"
-            msg = f"unknown lookup {name!r}; declared: {known}"
-            raise ConfigurationError(msg)
-        output_name = self.declared[name]
-        if output_name not in self.outputs:
-            msg = (
-                f"terraform output {output_name!r} (lookup {name!r}) "
-                "is not in the statefile"
-            )
-            raise ConfigurationError(msg)
-        text = _as_text(self.outputs[output_name].value)
+        value = self.get_typed(name)
+        text = _as_text(value)
         if text is None:
-            msg = f"terraform output {output_name!r} is not a string, number or bool"
+            msg = (
+                f"terraform output {self.declared[name]!r} "
+                "is not a string, number or bool"
+            )
             raise ConfigurationError(msg)
         return text
 
@@ -198,13 +315,8 @@ class LookupValues:
         secrets = {
             form
             for out in self.outputs.values()
-            if out.sensitive and (t := _as_text(out.value))
-            for form in (
-                t,
-                repr(t)[1:-1],
-                json.dumps(t)[1:-1],
-                json.dumps(t, ensure_ascii=False)[1:-1],
-            )
+            if out.sensitive
+            for form in _secret_forms(out.value)
         }
         for secret in sorted(secrets, key=len, reverse=True):
             text = text.replace(secret, "***")
@@ -250,7 +362,8 @@ class TerraformLookups:
                 for name, o in outputs.items()
                 if name in wanted
             }
+            available = frozenset(outputs)
         except (ValueError, KeyError, TypeError, AttributeError):
             msg = f"s3://{bucket}/{key} is not a Terraform state with outputs"
             raise ConfigurationError(msg) from None
-        return LookupValues(dict(self._config.lookups), kept)
+        return LookupValues(dict(self._config.lookups), kept, available)

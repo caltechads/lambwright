@@ -63,12 +63,42 @@ class _LazyState:
                 Lookup cannot be resolved.
 
         """
+        return self._reader().get(name)
+
+    def get_typed(self, name: str) -> object:
+        """
+        Return the decoded JSON value of one Lookup, reading the state if first.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        Returns:
+            The value: a string, number, bool, list, map or ``None``.
+
+        Raises:
+            ConfigurationError: If there is no ``terraform:`` block or the
+                Lookup cannot be resolved.
+
+        """
+        return self._reader().get_typed(name)
+
+    def _reader(self) -> LookupReader:
+        """
+        Load the state on first use.
+
+        Returns:
+            The Lookups of the state.
+
+        Raises:
+            ConfigurationError: If there is no ``terraform:`` block.
+
+        """
         if not self._declared or self._lookups is None:
             msg = "no terraform block declared"
             raise ConfigurationError(msg)
         if self._values is None:
             self._values = self._lookups.load(self._replacements)
-        return self._values.get(name)
+        return self._values
 
     def redact(self, text: str) -> str:
         """

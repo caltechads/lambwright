@@ -77,6 +77,19 @@ class _SkippedLookups:
         self.names.add(name)
         return f"<terraform.{name}>"
 
+    def get_typed(self, name: str) -> object:
+        """
+        Record a Lookup and answer with the same stand-in as ``get``.
+
+        Args:
+            name: The ``NAME`` of ``${terraform.NAME}``.
+
+        Returns:
+            A stand-in value.
+
+        """
+        return self.get(name)
+
     def redact(self, text: str) -> str:
         """
         Return the text unchanged; nothing was read.

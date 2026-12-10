@@ -8,7 +8,9 @@ from lambwright.exc import ConfigurationError
 from lambwright.models.config import TerraformConfig
 from lambwright.services.lookups import (
     LookupReader,
+    LookupValues,
     Lookups,
+    Output,
     TerraformLookups,
     statefile_location,
 )
@@ -91,7 +93,10 @@ def test_sensitive_output_redacted_inside_longer_text():
 
 def test_only_declared_outputs_kept():
     v, _ = lookups(
-        {"o": {"value": "1", "sensitive": False}, "z": {"value": "2", "sensitive": True}},
+        {
+            "o": {"value": "1", "sensitive": False},
+            "z": {"value": "2", "sensitive": True},
+        },
         {"A": "o"},
     )
     assert set(v.outputs) == {"o"}
@@ -160,3 +165,108 @@ def test_recording_and_terraform_lookups_satisfy_the_protocol() -> None:
     c: Lookups = _SkippedLookups()
     reader: LookupReader = c.load(REPL)
     assert (a, b) and reader.redact("x") == "x"
+
+
+def test_get_typed_returns_list_and_none():
+    v, _ = lookups(
+        {
+            "l": {"value": ["a", 1], "sensitive": False},
+            "z": {"value": None, "sensitive": False},
+            "s": {"value": "x", "sensitive": False},
+        },
+        {"L": "l", "Z": "z", "S": "s"},
+    )
+    assert v.get_typed("L") == ["a", 1]
+    assert v.get_typed("Z") is None
+    assert v.get_typed("S") == "x"
+
+
+def test_get_typed_undeclared_errors_like_get():
+    v, _ = lookups({}, {"A": "o"})
+    with pytest.raises(ConfigurationError, match="declared: A"):
+        v.get_typed("C")
+
+
+def test_missing_output_lists_available_names_closest_first_never_values():
+    state = {
+        "zzz": {"value": "VAL-zzz", "sensitive": True},
+        "db_hostname": {"value": "VAL-host", "sensitive": False},
+        "db_host": {"value": "VAL-h", "sensitive": False},
+    }
+    v, _ = lookups(state, {"A": "db_hos"})
+    assert v.available == {"zzz", "db_hostname", "db_host"}
+    assert set(v.outputs) == set()
+    with pytest.raises(ConfigurationError) as err:
+        v.get_typed("A")
+    text = str(err.value)
+    assert "VAL-" not in text
+    assert text.endswith("available: db_host, db_hostname, zzz")
+
+
+def test_available_lists_at_most_five_names():
+    state = {f"o{i}": {"value": "v", "sensitive": False} for i in range(9)}
+    v, _ = lookups(state, {"A": "missing"})
+    with pytest.raises(ConfigurationError) as err:
+        v.get("A")
+    listed = str(err.value).split("available:")[1]
+    assert len([p for p in listed.split(",") if p.strip()]) <= 5
+
+
+def test_lookup_values_builds_without_available():
+    v = LookupValues({"A": "o"}, {"o": Output("x", sensitive=False)})
+    assert v.available == frozenset()
+    assert v.get("A") == "x"
+
+
+def test_skipped_lookups_get_typed_returns_standin_text():
+    s = _SkippedLookups()
+    assert s.get_typed("X") == "<terraform.X>"
+    assert s.names == {"X"}
+
+
+SENSITIVE_MAP = {"DB": "p@ss", "PORT": 5432, "N": 7, "ON": True}
+
+
+@pytest.mark.parametrize(
+    "render",
+    [
+        lambda t: f"x {t} y",
+        lambda t: repr(t),
+        lambda t: json.dumps(t),
+    ],
+    ids=["text", "repr", "json"],
+)
+def test_sensitive_map_leaves_masked_keys_bools_short_numbers_kept(render):
+    v, _ = lookups({"o": {"value": SENSITIVE_MAP, "sensitive": True}}, {"A": "o"})
+    masked = v.redact(render("p@ss 5432 7"))
+    assert "p@ss" not in masked
+    assert "5432" not in masked
+    assert "7" in masked
+    whole = v.redact(render(str(SENSITIVE_MAP)))
+    assert "p@ss" not in whole
+    assert "5432" not in whole
+    assert "'DB'" in whole
+    assert "True" in whole
+
+
+def test_sensitive_map_json_dump_masks_leaves_keeps_keys():
+    v, _ = lookups({"o": {"value": SENSITIVE_MAP, "sensitive": True}}, {"A": "o"})
+    out = v.redact(json.dumps(SENSITIVE_MAP))
+    assert out == '{"DB": "***", "PORT": ***, "N": 7, "ON": true}'
+
+
+def test_sensitive_list_of_number_masked():
+    v, _ = lookups({"o": {"value": [5432], "sensitive": True}}, {"A": "o"})
+    assert v.redact("port 5432") == "port ***"
+
+
+def test_sensitive_nested_leaves_masked_with_escapes():
+    value = {"a": [{"b": ESCAPABLE}]}
+    v, _ = lookups({"o": {"value": value, "sensitive": True}}, {"A": "o"})
+    for rendered in (json.dumps(value), repr(value)):
+        assert "s3cr3t" not in v.redact(rendered)
+
+
+def test_non_sensitive_map_not_masked():
+    v, _ = lookups({"o": {"value": {"DB": "p@ss"}, "sensitive": False}}, {"A": "o"})
+    assert v.redact("p@ss") == "p@ss"
