@@ -19,7 +19,7 @@ from lambwright.cli import validate as validate_cli
 from lambwright.cli import utils as cli_utils
 from lambwright.cli.cli import cli
 from lambwright.services.gateway import AliasState, LiveConfiguration
-from tests.fakes import FakeParameterGateway, FakeStateGateway
+from tests.fakes import FakeParameterGateway, FakeStateGateway, configured
 
 SENTINEL = "SENTINEL-s3cr3t-9f2"
 
@@ -111,7 +111,6 @@ def _write(tmp_path, place):
     image, env, memory = PLACES[place]
     raw = {
         "project": "app",
-        "package": "app",
         "image": image,
         "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
         "terraform": {
@@ -123,7 +122,7 @@ def _write(tmp_path, place):
         "functions": {"a": {"memory": memory, "environment": env}},
     }
     (tmp_path / ".env.test").write_text("TOK=plain-token\n")
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     return str(tmp_path / "lambwright.yml")
 
@@ -501,7 +500,6 @@ def _write_env(tmp_path, place, value=ENV_SENTINEL):
     image, env = ENV_PLACES[place]
     raw = {
         "project": "app",
-        "package": "app",
         "image": image,
         "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
         "secrets": {"default_kms_key_arn": KMS, "TOKEN": "${env.TOK}"},
@@ -509,7 +507,7 @@ def _write_env(tmp_path, place, value=ENV_SENTINEL):
     }
     (tmp_path / ".env.test").write_text(f"TOK={value}\n")
     (tmp_path / "a.env").write_text("OTHER=x-other\n")
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     return str(tmp_path / "lambwright.yml")
 
@@ -657,13 +655,12 @@ def _write_unrelated(tmp_path):
     """A config that references no Env key; its Env file holds short values."""
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:1.0.0",
         "environments": {"test": {"profile": "p", "env_files": [".env.test"]}},
         "functions": {"a": {"environment": {"X": "ok"}}},
     }
     (tmp_path / ".env.test").write_text("DEBUG=1\nFLAG=true\nNAME=test\n")
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     return str(tmp_path / "lambwright.yml")
 

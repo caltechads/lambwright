@@ -14,6 +14,10 @@ Enhancements
   or whose project, function or environment name is empty; ``validate`` reports every one.
 - Reject a ``project`` longer than 20 characters or not lowercase letters and digits in
   hyphen-separated words; the error for an over-long function name shows the arithmetic.
+- Remove the top-level ``package`` setting. Each Function now sets a required ``handler``
+  (the full dotted path, such as ``myapp.functions.hello.handler``), so one Image can hold
+  several packages. A config that has ``package`` is rejected, and one that omits a
+  Function's ``handler`` is rejected naming ``functions.<name>.handler``.
 - Document that the ECR repository should use immutable image tags, because a Release
   names an Image by its tag. Lambwright does not check tag mutability.
 - Add a ``terraform:`` block to ``lambwright.yml`` that names one statefile

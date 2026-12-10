@@ -6,22 +6,24 @@ from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config
 from lambwright.services.config_loader import resolve
 from lambwright.services.replacements import ReplacementValues
+from tests.fakes import configured
 
 
 def _config(image="reg/app:${lambwright.version}", fn_env=None, desc=None):
     return Config.model_validate(
-        {
-            "project": "proj",
-            "package": "pkg",
-            "image": image,
-            "environments": {"dev": {"profile": "p"}},
-            "functions": {
-                "hello": {
-                    "description": desc,
-                    "environment": fn_env or {},
-                }
-            },
-        }
+        configured(
+            {
+                "project": "proj",
+                "image": image,
+                "environments": {"dev": {"profile": "p"}},
+                "functions": {
+                    "hello": {
+                        "description": desc,
+                        "environment": fn_env or {},
+                    }
+                },
+            }
+        )
     )
 
 

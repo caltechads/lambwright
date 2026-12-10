@@ -5,6 +5,7 @@ import pytest
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, SecretsBlock
 from lambwright.services.secret_declarations import SecretDeclarations
+from tests.fakes import configured
 
 KEY_P = "arn:aws:kms:us-west-2:1:key/project"
 KEY_F = "arn:aws:kms:us-west-2:1:key/function"
@@ -24,14 +25,13 @@ class FakeReader:
 def make(secrets=None, functions=None, environments=None):
     raw = {
         "project": "myapp",
-        "package": "myapp",
         "image": "reg/app:${version}",
         "environments": environments or {"test": {"profile": "p"}},
         "functions": functions or {"a": {}},
     }
     if secrets is not None:
         raw["secrets"] = secrets
-    return Config.model_validate(raw)
+    return Config.model_validate(configured(raw))
 
 
 def declared(cfg, function="a", environment="test"):

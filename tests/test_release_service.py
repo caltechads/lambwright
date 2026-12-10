@@ -21,6 +21,7 @@ from lambwright.services.preflight import (
     ShellExists,
 )
 from lambwright.services.release_service import ReleaseService
+from tests.fakes import configured
 
 
 class FakeGateway:
@@ -196,18 +197,20 @@ def test_demote_goes_to_previous_and_stops_at_first():
 
 def test_resolve_fills_placeholders_and_overrides():
     cfg = Config.model_validate(
-        {
-            "project": "p",
-            "package": "p",
-            "image": "r/p:${version}",
-            "environments": {"test": {"profile": "x"}, "prod": {"profile": "y"}},
-            "functions": {
-                "hello": {
-                    "environment": {"E": "${environment}", "T": "${env.TOKEN}"},
-                    "per_environment_overrides": {"prod": {"memory": 512}},
-                }
-            },
-        }
+        configured(
+            {
+                "project": "p",
+                "image": "r/p:${version}",
+                "environments": {"test": {"profile": "x"}, "prod": {"profile": "y"}},
+                "functions": {
+                    "hello": {
+                        "handler": "p.functions.hello.handler",
+                        "environment": {"E": "${environment}", "T": "${env.TOKEN}"},
+                        "per_environment_overrides": {"prod": {"memory": 512}},
+                    }
+                },
+            }
+        )
     )
     (t,) = resolve(cfg, "test", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}))
     assert t.image == "r/p:1.2.3"
@@ -243,7 +246,7 @@ class _Ordered(FakeGateway):
 
 def _ordered_service(*, with_preflight):
     from lambwright.services.secret_pinner import SecretPinner
-    from tests.fakes import FakeParameterGateway
+    from tests.fakes import FakeParameterGateway, configured
 
     events: list[str] = []
 

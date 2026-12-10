@@ -7,7 +7,7 @@ from lambwright.models.config import Config
 from lambwright.services.config_loader import resolve
 from lambwright.services.env_files import EnvValues
 from lambwright.services.lookups import TerraformLookups
-from tests.fakes import FakeStateGateway
+from tests.fakes import FakeStateGateway, configured
 
 ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 
@@ -15,7 +15,6 @@ ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 def make(image="reg/app:${version}", terraform=True, env=None, **extra):
     raw = {
         "project": "app",
-        "package": "app",
         "image": image,
         "environments": ENVS,
         "functions": {"a": {"environment": env or {}}},
@@ -26,7 +25,7 @@ def make(image="reg/app:${version}", terraform=True, env=None, **extra):
             "statefile": "s3://bkt/${lambwright.environment}/tf.tfstate",
             "lookups": {"repo": "repo_url", "tok": "token"},
         }
-    return Config.model_validate(raw)
+    return Config.model_validate(configured(raw))
 
 
 def lk(cfg, gw=None):
@@ -120,13 +119,14 @@ def test_resolve_function_secret_wins_over_project_secret_in_environment():
     )
     cfg.functions["a"].secrets = (
         Config.model_validate(
-            {
-                "project": "x",
-                "package": "x",
-                "image": "i:1",
-                "environments": ENVS,
-                "functions": {"a": {"secrets": {"T": "${env.F}"}}},
-            }
+            configured(
+                {
+                    "project": "x",
+                    "image": "i:1",
+                    "environments": ENVS,
+                    "functions": {"a": {"secrets": {"T": "${env.F}"}}},
+                }
+            )
         )
         .functions["a"]
         .secrets

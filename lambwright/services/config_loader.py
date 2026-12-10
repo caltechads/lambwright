@@ -297,9 +297,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
                 name=name,
                 function_name=function_name(config.project, environment, name),
                 image=image,
-                command=[
-                    merged["handler"] or f"{config.package}.functions.{name}.handler"
-                ],
+                command=[merged["handler"]],
                 description=merged["description"] or name,
                 memory=merged["memory"],
                 timeout=merged["timeout"],

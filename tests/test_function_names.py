@@ -20,6 +20,7 @@ from lambwright.services.function_names import (
     require_function_name,
 )
 from lambwright.services.validate_service import ValidateService
+from tests.fakes import configured
 
 ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 
@@ -95,13 +96,14 @@ def test_require_raises_with_all_problems_joined():
 
 def make(functions, project="app"):
     return Config.model_validate(
-        {
-            "project": project,
-            "package": "app",
-            "image": "reg/app:${version}",
-            "environments": ENVS,
-            "functions": {name: {} for name in functions},
-        }
+        configured(
+            {
+                "project": project,
+                "image": "reg/app:${version}",
+                "environments": ENVS,
+                "functions": {name: {} for name in functions},
+            }
+        )
     )
 
 
@@ -144,12 +146,11 @@ def test_cli_plan_exits_2_before_any_aws_call(runner, tmp_path, monkeypatch):
     monkeypatch.setattr(cli_utils, "stderr_console", Console(file=buf, width=10000))
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:${version}",
         "environments": {"test": {"profile": "p"}},
         "functions": {"f" * 70: {}},
     }
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     monkeypatch.setattr(plan_cli, "BotocraftGateway", lambda *a: Exploding())
     monkeypatch.setattr(plan_cli, "BotocraftEcrGateway", lambda *a: Exploding())
@@ -171,7 +172,9 @@ def test_project_name_of_21_characters_fails_with_limit():
     assert "20" in problem
 
 
-@pytest.mark.parametrize("name", ["My-app", "my_app", "-app", "app-", "a--b", "", "a b"])
+@pytest.mark.parametrize(
+    "name", ["My-app", "my_app", "-app", "app-", "a--b", "", "a b"]
+)
 def test_project_name_rules(name):
     assert check_project_name(name)
 

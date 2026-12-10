@@ -52,3 +52,12 @@ class FakeParameterGateway:
 
     def delete(self, name) -> None:
         self._history.pop(name, None)
+
+
+def configured(raw: dict) -> dict:
+    """Return ``raw`` with a handler on every Function that has none."""
+    functions = {
+        name: {"handler": f"app.functions.{name}.handler", **fn}
+        for name, fn in raw.get("functions", {}).items()
+    }
+    return {**raw, "functions": functions}

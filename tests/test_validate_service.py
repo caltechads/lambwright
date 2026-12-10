@@ -9,7 +9,7 @@ from lambwright.services.env_files import EnvValues
 from lambwright.services.gateway import AliasState
 from lambwright.services.lookups import TerraformLookups
 from lambwright.services.validate_service import ValidateService
-from tests.fakes import FakeStateGateway
+from tests.fakes import FakeStateGateway, configured
 
 ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 
@@ -17,7 +17,6 @@ ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 def make(env=None, terraform=False, fn=None):
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:${version}",
         "environments": ENVS,
         "functions": {"a": {"environment": env or {}, **(fn or {})}},
@@ -27,7 +26,7 @@ def make(env=None, terraform=False, fn=None):
             "statefile": "s3://bkt/tf.tfstate",
             "lookups": {"repo": "repo_url", "tok": "token"},
         }
-    return Config.model_validate(raw)
+    return Config.model_validate(configured(raw))
 
 
 class ShellGateway:

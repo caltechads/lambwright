@@ -16,6 +16,7 @@ from lambwright.services.env_files import (
     consumed_keys,
 )
 from lambwright.services.replacements import ReplacementValues
+from tests.fakes import configured
 
 REPL = ReplacementValues("proj", "prod", "1.2.3").values("fn")
 
@@ -119,14 +120,13 @@ KMS = "arn:aws:kms:us-west-2:1:key/k"
 def config(functions, env_files=(".env.test",), secrets=None):
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:1",
         "environments": {"test": {"profile": "p", "env_files": list(env_files)}},
         "functions": functions,
     }
     if secrets:
         raw["secrets"] = secrets
-    return Config.model_validate(raw)
+    return Config.model_validate(configured(raw))
 
 
 def test_function_files_follow_the_environment_files(tmp_path: Path) -> None:
@@ -198,22 +198,23 @@ def test_env_values_is_its_own_source() -> None:
 
 def test_consumed_keys_are_every_env_reference_in_the_file() -> None:
     cfg = Config.model_validate(
-        {
-            "project": "app",
-            "package": "app",
-            "image": "reg/app:${env.TAG}",
-            "environments": {"test": {"profile": "p"}},
-            "secrets": {"default_kms_key_arn": KMS, "S": "${env.SECRET}"},
-            "functions": {
-                "a": {
-                    "environment": {"X": "${env.X}-${env.Y}"},
-                    "secrets": {"T": "${env.FN_SECRET}"},
-                    "per_environment_overrides": {
-                        "test": {"description": "${env.DESC}"}
-                    },
-                }
-            },
-        }
+        configured(
+            {
+                "project": "app",
+                "image": "reg/app:${env.TAG}",
+                "environments": {"test": {"profile": "p"}},
+                "secrets": {"default_kms_key_arn": KMS, "S": "${env.SECRET}"},
+                "functions": {
+                    "a": {
+                        "environment": {"X": "${env.X}-${env.Y}"},
+                        "secrets": {"T": "${env.FN_SECRET}"},
+                        "per_environment_overrides": {
+                            "test": {"description": "${env.DESC}"}
+                        },
+                    }
+                },
+            }
+        )
     )
     assert consumed_keys(cfg) == {"TAG", "SECRET", "X", "Y", "FN_SECRET", "DESC"}
 

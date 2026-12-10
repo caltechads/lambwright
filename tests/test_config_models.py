@@ -3,10 +3,10 @@ from pydantic import ValidationError
 
 from lambwright.models.config import Config, FunctionSpec, SecretSpec
 from lambwright.services.config_loader import resolve
+from tests.fakes import configured
 
 BASE = {
     "project": "p",
-    "package": "p",
     "image": "r/p:${lambwright.version}",
     "environments": {"test": {"profile": "x"}, "prod": {"profile": "y"}},
     "functions": {"hello": {}},
@@ -14,7 +14,7 @@ BASE = {
 
 
 def make(**extra):
-    return Config.model_validate({**BASE, **extra})
+    return Config.model_validate(configured({**BASE, **extra}))
 
 
 def test_terraform_block_parses_the_example():
@@ -261,3 +261,43 @@ def test_secret_spec_is_frozen_and_function_spec_defaults_empty():
         environment={},
     )
     assert fs.secrets == []
+
+
+def test_package_is_no_longer_a_config_key():
+    with pytest.raises(ValidationError, match="package"):
+        Config.model_validate({**BASE, "package": "p"})
+
+
+def test_function_without_a_handler_is_rejected_naming_the_field():
+    raw = {**BASE, "functions": {"hello": {}}}
+    with pytest.raises(ValidationError, match=r"functions\.hello\.handler"):
+        Config.model_validate(raw)
+
+
+def test_empty_handler_is_rejected():
+    raw = {**BASE, "functions": {"hello": {"handler": ""}}}
+    with pytest.raises(ValidationError, match="handler"):
+        Config.model_validate(raw)
+
+
+def test_a_per_environment_override_may_still_change_the_handler():
+    raw = {
+        **BASE,
+        "functions": {
+            "hello": {
+                "handler": "myapp.a.handler",
+                "per_environment_overrides": {"prod": {"handler": "myapp.b.handler"}},
+            }
+        },
+    }
+    cfg = Config.model_validate(raw)
+    (spec,) = resolve(cfg, "prod", "1.0.0")
+    assert spec.command == ["myapp.b.handler"]
+    (spec,) = resolve(cfg, "test", "1.0.0")
+    assert spec.command == ["myapp.a.handler"]
+
+
+def test_the_command_is_the_functions_handler_as_written():
+    raw = {**BASE, "functions": {"hello": {"handler": "other_pkg.sub.mod.entry"}}}
+    (spec,) = resolve(Config.model_validate(raw), "test", "1.0.0")
+    assert spec.command == ["other_pkg.sub.mod.entry"]

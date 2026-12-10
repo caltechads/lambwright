@@ -13,7 +13,7 @@ from lambwright.cli import release as release_cli
 from lambwright.cli import secrets as secrets_cli
 from lambwright.cli.cli import cli
 from lambwright.exc import ConfigurationError
-from tests.fakes import FakeParameterGateway
+from tests.fakes import FakeParameterGateway, configured
 from tests.test_release_service import FakeGateway
 
 KMS = "arn:aws:kms:us-west-2:1:key/k"
@@ -32,7 +32,6 @@ def write(  # noqa: PLR0913
 ):
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:${version}",
         "environments": {
             "test": {"profile": "p", "env_files": list(env_files)},
@@ -42,7 +41,7 @@ def write(  # noqa: PLR0913
     }
     if secrets is not None:
         raw["secrets"] = secrets
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     for name, text in (files if files is not None else {".env.test": ""}).items():
         (tmp_path / name).write_text(text)

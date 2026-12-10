@@ -6,13 +6,12 @@ import yaml
 
 from lambwright.cli import validate as validate_cli
 from lambwright.cli.cli import cli
-from tests.fakes import FakeStateGateway
+from tests.fakes import FakeStateGateway, configured
 
 
 def write(tmp_path, env, terraform=False):
     raw = {
         "project": "app",
-        "package": "app",
         "image": "reg/app:${version}",
         "environments": {"test": {"profile": "p"}},
         "functions": {"a": {"environment": env}},
@@ -22,7 +21,7 @@ def write(tmp_path, env, terraform=False):
             "statefile": "s3://bkt/tf.tfstate",
             "lookups": {"tok": "token"},
         }
-    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(raw))
+    (tmp_path / "lambwright.yml").write_text(yaml.safe_dump(configured(raw)))
     (tmp_path / "pyproject.toml").write_text('[project]\nversion = "1.0.0"\n')
     return str(tmp_path / "lambwright.yml")
 

@@ -182,6 +182,8 @@ class FunctionConfig(FunctionOverride):
     #: Pydantic settings.
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
+    #: The Lambda handler, as the full dotted path (``myapp.functions.hello.handler``).
+    handler: str = Field(min_length=1)
     memory: int = Field(default=256, ge=128, le=10240)
     timeout: int = Field(default=30, ge=1, le=900)
     ephemeral_storage: int = Field(default=512, ge=512, le=10240)
@@ -263,8 +265,6 @@ class Config(BaseModel):
     model_config = ConfigDict(extra="forbid", hide_input_in_errors=True)
 
     project: str
-    #: Python package that holds ``functions/<name>.py``.
-    package: str
     #: Image reference; ``${version}`` is replaced.  Must have a tag.
     image: str
     #: Optional Terraform statefile for ``${terraform.NAME}`` values.
