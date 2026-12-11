@@ -7,7 +7,7 @@ General Questions
 -----------------
 
 What is lambwright?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^
 
 lambwright is a Python command-line tool designed for __FILL_ME_IN__. It provides capabilities for:
 
@@ -18,7 +18,7 @@ Installation Issues
 -------------------
 
 How do I install lambwright?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 See the :doc:`installation` guide for detailed installation instructions. The recommended methods are:
 
@@ -161,7 +161,7 @@ Are there any limitations?
 - Limitation 2
 
 Can I use lambwright in CI/CD pipelines?
-^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 Yes, lambwright is designed to work in CI/CD environments:
 

@@ -121,6 +121,7 @@ ignore = [
     "TID", # flake8-tidy-imports
 
     #### specific rules
+    "CPY001", # ignore missing copyright header
     "D100",   # ignore missing docs
     "D101",
     "D102",

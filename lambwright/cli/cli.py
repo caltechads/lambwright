@@ -1,15 +1,14 @@
 from __future__ import annotations
 
+import json
+import os
+import subprocess
+import sys
+import tempfile
 from dataclasses import dataclass
-from datetime import datetime
 from importlib.metadata import Distribution
 from pathlib import Path
 from typing import TYPE_CHECKING
-import json
-import os
-import sys
-import subprocess
-import tempfile
 
 import boto3
 import click
@@ -20,6 +19,9 @@ import lambwright
 
 from ..settings import Settings
 from .utils import console, print_error, print_info
+
+if TYPE_CHECKING:
+    from datetime import datetime
 
 #: AWS profile used for code-drop bucket lookups in ADS-PROD.
 ADS_PROD_AWS_PROFILE = "sso-ads-prod"
@@ -105,6 +107,7 @@ def get_latest_version() -> PackageDistribution:
     versions.sort(key=semver.VersionInfo.parse, reverse=True)
     return files[versions[0]]
 
+
 @click.group()
 @click.option("--verbose", "-v", is_flag=True, help="Enable verbose output")
 @click.option("--quiet", "-q", is_flag=True, help="Suppress all output except errors")
@@ -165,6 +168,7 @@ def version() -> None:
     table.add_row("pydantic", str(Distribution.from_name("pydantic").version))
 
     console.print(table)
+
 
 @cli.command(
     name="check-updates",
@@ -230,6 +234,7 @@ def update() -> None:
             f"You are running the latest version: {current_version}", fg="green"
         )
 
+
 @cli.command("settings")
 @click.pass_context
 def show_settings(ctx: click.Context):
@@ -244,9 +249,7 @@ def show_settings(ctx: click.Context):
     if output_format == "json":
         click.echo(json.dumps(settings.model_dump()))
     elif output_format == "table":
-        table = Table(
-            title="Settings", show_header=True, header_style="bold magenta"
-        )
+        table = Table(title="Settings", show_header=True, header_style="bold magenta")
         table.add_column("Setting Name", style="cyan")
         table.add_column("Value", style="green")
 

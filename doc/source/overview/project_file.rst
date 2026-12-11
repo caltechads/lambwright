@@ -329,9 +329,10 @@ a string, number or boolean ``${terraform.*}`` output, and every ``${lambwright.
 except ``${lambwright.function}``, since the image is shared by every Function. A
 list, map or null output is an error.
 
-Releases use tags, not digests (ADR 0007). Loading the file rejects an image with no
-tag or with the tag ``latest``. The Preflight tag check in ``plan`` and ``release``
-rejects a digest, an untagged reference, a non-ECR host, or a tag not found in ECR;
+Releases use tags, not digests, because tags are human-readable, while digests
+are not. Loading the file rejects an image with no tag or with the tag
+``latest``. The Preflight tag check in ``plan`` and ``release`` rejects a
+digest, an untagged reference, a non-ECR host, or a tag not found in ECR;
 ``validate`` does not check the ECR format.
 
 .. important::
