@@ -27,7 +27,7 @@ ENVS = {"test": {"profile": "p", "region": "us-east-1"}}
 
 def test_exactly_64_characters_passes():
     function = "f" * (64 - len("p--test"))
-    assert len(f"p-{function}-test") == 64  # noqa: PLR2004
+    assert len(f"p-{function}-test") == 64
     assert check_function_name("p", function, "test") == []
 
 
@@ -68,7 +68,7 @@ def test_each_distinct_illegal_character_listed_once_in_order():
 
 def test_length_and_characters_reported_together():
     problems = check_function_name("p", "a.b" + "f" * 70, "t")
-    assert len(problems) == 2  # noqa: PLR2004
+    assert len(problems) == 2
     assert any("AWS Lambda allows at most 64" in p for p in problems)
     assert any("'.'" in p for p in problems)
 
@@ -130,7 +130,7 @@ def test_validate_reports_an_error_for_each_bad_function():
     cfg = make(["a b", "c" * 70, "ok"])
     problems = ValidateService().check(cfg, "test", "1.0.0")
     errs = [p.message for p in problems if p.level == "error"]
-    assert len(errs) == 2  # noqa: PLR2004
+    assert len(errs) == 2
     assert "'a b'" in errs[0]
     assert "at most 64" in errs[1]
 
@@ -138,7 +138,7 @@ def test_validate_reports_an_error_for_each_bad_function():
 def test_validate_reports_each_function_even_when_resolve_would_stop():
     cfg = make(["a.b", "c:d"])
     errs = [p.message for p in ValidateService().check(cfg, "test", "1.0.0")]
-    assert len(errs) == 2  # noqa: PLR2004
+    assert len(errs) == 2
 
 
 def test_cli_plan_exits_2_before_any_aws_call(runner, tmp_path, monkeypatch):
@@ -157,7 +157,7 @@ def test_cli_plan_exits_2_before_any_aws_call(runner, tmp_path, monkeypatch):
     result = runner.invoke(
         cli, ["plan", "test", "--config", str(tmp_path / "lambwright.yml")]
     )
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "at most 64" in result.output + buf.getvalue()
 
 

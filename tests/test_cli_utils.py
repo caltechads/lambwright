@@ -67,7 +67,7 @@ class TestPrintError:
         assert "[bold]" in text
         assert "[/y]" in text
 
-    def test_print_error_basic(self, capsys):  # noqa: ARG002
+    def test_print_error_basic(self, capsys):
         """Test basic error printing."""
         with patch.object(stderr_console, "print") as mock_print:
             print_error("Test error message")
@@ -75,23 +75,23 @@ class TestPrintError:
             call_args = mock_print.call_args[0][0]
             assert isinstance(call_args, Panel)
 
-    def test_print_error_with_suggestions(self, capsys):  # noqa: ARG002
+    def test_print_error_with_suggestions(self, capsys):
         """Test error printing with suggestions."""
         suggestions = ["Fix this", "Try that"]
         with patch.object(stderr_console, "print") as mock_print:
             print_error("Test error", suggestions)
             # Should be called multiple times: once for error, once for
             # suggestions header, once for each suggestion
-            assert mock_print.call_count >= 2  # noqa: PLR2004
+            assert mock_print.call_count >= 2
 
-    def test_print_error_without_suggestions(self, capsys):  # noqa: ARG002
+    def test_print_error_without_suggestions(self, capsys):
         """Test error printing without suggestions."""
         with patch.object(stderr_console, "print") as mock_print:
             print_error("Test error")
             # Should be called once for error only
             assert mock_print.call_count == 1
 
-    def test_print_error_panel_styling(self, capsys):  # noqa: ARG002
+    def test_print_error_panel_styling(self, capsys):
         """Test error panel has correct styling."""
         with patch.object(stderr_console, "print") as mock_print:
             print_error("Test error")
@@ -103,7 +103,7 @@ class TestPrintError:
 class TestPrintSuccess:
     """Test success printing functions."""
 
-    def test_print_success_basic(self, capsys):  # noqa: ARG002
+    def test_print_success_basic(self, capsys):
         """Test basic success printing."""
         with patch.object(stderr_console, "print") as mock_print:
             print_success("Test success message")
@@ -111,7 +111,7 @@ class TestPrintSuccess:
             call_args = mock_print.call_args[0][0]
             assert isinstance(call_args, Panel)
 
-    def test_print_success_panel_styling(self, capsys):  # noqa: ARG002
+    def test_print_success_panel_styling(self, capsys):
         """Test success panel has correct styling."""
         with patch.object(stderr_console, "print") as mock_print:
             print_success("Test success")
@@ -123,7 +123,7 @@ class TestPrintSuccess:
 class TestPrintInfo:
     """Test info printing functions."""
 
-    def test_print_info_basic(self, capsys):  # noqa: ARG002
+    def test_print_info_basic(self, capsys):
         """Test basic info printing."""
         with patch.object(stderr_console, "print") as mock_print:
             print_info("Test info message")
@@ -131,7 +131,7 @@ class TestPrintInfo:
             call_args = mock_print.call_args[0][0]
             assert isinstance(call_args, Panel)
 
-    def test_print_info_panel_styling(self, capsys):  # noqa: ARG002
+    def test_print_info_panel_styling(self, capsys):
         """Test info panel has correct styling."""
         with patch.object(stderr_console, "print") as mock_print:
             print_info("Test info")

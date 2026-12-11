@@ -96,7 +96,7 @@ def session():
     return boto3.Session(
         aws_access_key_id="x",
         aws_secret_access_key="x",
-        region_name="us-west-2",  # noqa: S106
+        region_name="us-west-2",
     )
 
 

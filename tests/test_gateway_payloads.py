@@ -46,7 +46,7 @@ def gw():
     session = boto3.Session(
         aws_access_key_id="x",
         aws_secret_access_key="x",
-        region_name="us-west-2",  # noqa: S106
+        region_name="us-west-2",
     )
     g = BotocraftGateway.__new__(BotocraftGateway)
     from botocraft.services.lambda_ import LambdaAlias, LambdaFunction
@@ -148,7 +148,7 @@ def test_vpc_wait_ceiling_comes_from_the_constructor_argument(monkeypatch):
     def offline(profile_name, region_name):
         return real(
             aws_access_key_id="x",
-            aws_secret_access_key="x",  # noqa: S106
+            aws_secret_access_key="x",
             region_name=region_name,
         )
 

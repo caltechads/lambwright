@@ -191,8 +191,24 @@ docstring-code-line-length = "dynamic"
 runtime-evaluated-base-classes = ["pydantic.BaseModel"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**/*.py" = ["S101"]
-"tests/*.py" = ["S101"]
+# Tests assert, poke at privates, use fakes with unused arguments, compare to literals,
+# import inside the test body, and pass throwaway credentials.
+"tests/**/*.py" = [
+    "ARG001",   # unused function argument (fakes and fixtures)
+    "ARG002",   # unused method argument (fakes implementing a Protocol)
+    "ARG005",   # unused lambda argument
+    "EM101",    # raw string in exception
+    "EM102",    # f-string in exception
+    "FBT003",   # boolean positional value in call
+    "PLC0415",  # import outside top level
+    "PLR0913",  # too many arguments
+    "PLR0917",  # too many positional arguments
+    "PLR2004",  # magic value comparison
+    "S101",     # assert
+    "S105",     # hardcoded password string
+    "S106",     # hardcoded password argument
+    "SLF001",   # private member access
+]
 
 [tool.vulture]
 # Configuration for vulture: https://github.com/jendrikseipp/vulture

@@ -112,7 +112,7 @@ class TestCLIErrorHandling:
         """Test CLI without arguments shows help."""
         result = runner.invoke(cli, [])
         # Click expects a command, so exit code 2 is correct for missing command
-        assert result.exit_code == 2  # noqa: PLR2004
+        assert result.exit_code == 2
         assert "Usage:" in result.output
 
     def test_invalid_command(self, runner):

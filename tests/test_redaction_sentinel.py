@@ -173,7 +173,7 @@ def consoles(monkeypatch):
     return out, err
 
 
-def _invoke(  # noqa: PLR0913
+def _invoke(
     runner,
     tmp_path,
     monkeypatch,
@@ -270,7 +270,7 @@ def test_timeout_text_is_masked_with_its_exit_code(
         runner, tmp_path, monkeypatch, consoles,
         place="image", args=["release", "test"], gateway=ConflictGateway, ecr=TagOkEcr,
     )  # fmt: skip
-    assert result.exit_code == 3  # noqa: PLR2004
+    assert result.exit_code == 3
     assert "timed out on reg/app:" in consoles[1].getvalue()
     assert all(SENTINEL not in text for text in seen)
 
@@ -547,7 +547,7 @@ def _write_env(tmp_path, place, value=ENV_SENTINEL):
     return str(tmp_path / "lambwright.yml")
 
 
-def _invoke_env(  # noqa: PLR0913
+def _invoke_env(
     runner, tmp_path, monkeypatch, consoles, *, place, args, gateway, params
 ):
     _patch_gateways(monkeypatch, FakeStateGateway(), gateway, TagOkEcr, params)
@@ -565,7 +565,7 @@ def _invoke_env(  # noqa: PLR0913
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
 @pytest.mark.parametrize("command", sorted(COMMANDS))
 @pytest.mark.parametrize("place", sorted(ENV_PLACES))
-def test_env_file_secret_sentinel_never_leaves_the_process(  # noqa: PLR0913
+def test_env_file_secret_sentinel_never_leaves_the_process(
     runner, tmp_path, monkeypatch, consoles, place, command, verbose, stored
 ):
     FakeGateway.exists = command != "release-preflight-fails"
@@ -616,7 +616,7 @@ EXPLODING = {
 @pytest.mark.parametrize("masked", [True, False], ids=["masked", "control"])
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
 @pytest.mark.parametrize("command", sorted(EXPLODING))
-def test_env_file_value_in_error_text_is_masked(  # noqa: PLR0913
+def test_env_file_value_in_error_text_is_masked(
     runner, tmp_path, monkeypatch, consoles, command, verbose, masked
 ):
     """With the mask the value is gone; without it (control) the capture sees it."""
@@ -765,7 +765,7 @@ def test_validate_masks_an_env_value_in_the_image_error(
         place="bad-image", args=["validate", "test"], gateway=FakeGateway,
         params=_stored(None),
     )  # fmt: skip
-    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert result.exit_code == 2, _everything(seen)
     assert "must have a tag" in result.output
     assert (ENV_SENTINEL in _everything(seen)) is not masked
 
@@ -779,7 +779,7 @@ RESOLVING = {
 
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
 @pytest.mark.parametrize("command", sorted(RESOLVING))
-def test_resolve_error_masks_an_env_value_in_every_command(  # noqa: PLR0913
+def test_resolve_error_masks_an_env_value_in_every_command(
     runner, tmp_path, monkeypatch, consoles, command, verbose
 ):
     """The Image error echoes the Env value; no command may print it."""
@@ -792,7 +792,7 @@ def test_resolve_error_masks_an_env_value_in_every_command(  # noqa: PLR0913
         runner, tmp_path, monkeypatch, consoles,
         place="bad-image", args=args, gateway=FakeGateway, params=_stored(None),
     )  # fmt: skip
-    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert result.exit_code == 2, _everything(seen)
     assert "must have a tag" in _everything(seen)
     assert ENV_SENTINEL not in _everything(seen)
 
@@ -811,7 +811,7 @@ def test_resolve_error_control_shows_the_env_value_without_the_mask(
         place="bad-image", args=RESOLVING[command], gateway=FakeGateway,
         params=_stored(None),
     )  # fmt: skip
-    assert result.exit_code == 2, _everything(seen)  # noqa: PLR2004
+    assert result.exit_code == 2, _everything(seen)
     assert ENV_SENTINEL in _everything(seen)
 
 

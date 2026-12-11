@@ -195,7 +195,7 @@ def test_plan_redacts_sensitive_lookup_value():
 def real_gw():
     session = boto3.Session(
         aws_access_key_id="x",
-        aws_secret_access_key="x",  # noqa: S106
+        aws_secret_access_key="x",
         region_name="us-west-2",
     )
     from botocraft.services.lambda_ import LambdaAlias, LambdaFunction

@@ -21,7 +21,7 @@ VALUE = "hunter2-sentinel-value"
 OLD = "old-sentinel-value"
 
 
-def write(  # noqa: PLR0913
+def write(
     tmp_path,
     *,
     secrets=None,
@@ -123,7 +123,7 @@ def test_create_writes_then_update_and_delete(runner, tmp_path, params, errors):
     project_secret(tmp_path, value="rotated-value")
     updated = runner.invoke(cli, ["secrets", "update", "test", "--config", cfg])
     assert updated.exit_code == 0, everything(updated, errors)
-    assert params.get("/app/test/DB_PASSWORD").version == 2  # noqa: PLR2004
+    assert params.get("/app/test/DB_PASSWORD").version == 2
     deleted = runner.invoke(cli, ["secrets", "delete", "test", "--config", cfg])
     assert deleted.exit_code == 0, everything(deleted, errors)
     assert params.get("/app/test/DB_PASSWORD") is None
@@ -142,7 +142,7 @@ def test_create_exit_2_when_default_kms_key_arn_missing(
         files={".env.test": f"DB_PW={VALUE}\n"},
     )
     result = runner.invoke(cli, ["secrets", "create", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "default_kms_key_arn" in errors[1].getvalue()
     assert params.puts == []
 
@@ -153,7 +153,7 @@ def test_secrets_command_exits_2_when_no_secrets_are_defined_anywhere(
     cfg = write(tmp_path)
     for action in ("create", "update", "show", "diff", "delete"):
         result = runner.invoke(cli, ["secrets", action, "test", "--config", cfg])
-        assert result.exit_code == 2, action  # noqa: PLR2004
+        assert result.exit_code == 2, action
         assert "no secrets defined" in errors[1].getvalue()
 
 
@@ -166,7 +166,7 @@ def test_create_exit_2_when_env_file_missing_names_path(
         env_files=[".env.missing"],
     )
     result = runner.invoke(cli, ["secrets", "create", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert ".env.missing" in errors[1].getvalue()
 
 
@@ -176,7 +176,7 @@ def test_create_exit_2_when_env_key_missing_names_key(runner, tmp_path, params, 
         secrets={"default_kms_key_arn": KMS, "DB_PASSWORD": "${env.DB_PW}"},
     )
     result = runner.invoke(cli, ["secrets", "create", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "DB_PW" in errors[1].getvalue()
 
 
@@ -251,7 +251,7 @@ def test_project_secret_is_labelled_with_every_function(
 class RecordingLambda(FakeGateway):
     """Lambda fake that keeps every Function's configured environment."""
 
-    instances: list[RecordingLambda] = []  # noqa: RUF012
+    instances: list[RecordingLambda] = []
 
     def __init__(self, profile=None, region=None):
         super().__init__()
@@ -332,7 +332,7 @@ def test_no_env_files_and_env_reference_fails_naming_the_key(
         tmp_path, functions={"a": {"environment": {"WHO": "${env.WHO}"}}}, env_files=()
     )
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "no value for ${env.WHO}" in errors[1].getvalue()
 
 
@@ -380,7 +380,7 @@ def test_env_file_option_is_gone(runner, tmp_path, command):
     result = runner.invoke(
         cli, [*ENV_FILE_COMMANDS[command], "--config", cfg, "--env-file", str(env)]
     )
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "No such option '--env-file'" in result.output
 
 
@@ -401,7 +401,7 @@ class FailingPut(FakeParameterGateway):
     ids=["lambwright-error", "aws-error"],
 )
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
-def test_write_failure_exits_1_and_never_shows_the_value(  # noqa: PLR0913
+def test_write_failure_exits_1_and_never_shows_the_value(
     runner, tmp_path, errors, monkeypatch, error, code, verbose
 ):
     fake = FailingPut(error)
@@ -496,7 +496,7 @@ def test_value_commands_exit_2_naming_a_missing_env_file(
     params.put("/app/test/DB_PASSWORD", VALUE, KMS)
     cfg = secret_only_no_env_file(tmp_path)
     result = runner.invoke(cli, ["secrets", action, "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "cannot read Env file" in errors[1].getvalue()
     assert ".env.test" in errors[1].getvalue()
     assert params.puts == [("/app/test/DB_PASSWORD", KMS)]
@@ -509,7 +509,7 @@ def test_release_still_needs_the_env_file_for_env_in_settings(
         tmp_path, functions={"a": {"environment": {"WHO": "${env.WHO}"}}}, files={}
     )
     result = runner.invoke(cli, ["release", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     assert "cannot read Env file" in errors[1].getvalue()
     assert ".env.test" in errors[1].getvalue()
 
@@ -539,19 +539,19 @@ def test_validate_reports_a_missing_env_file_only_when_values_are_needed(
         tmp_path, functions={"a": {"environment": {"WHO": "${env.WHO}"}}}, files={}
     )
     bad = runner.invoke(cli, ["validate", "test", "--config", cfg])
-    assert bad.exit_code == 2  # noqa: PLR2004
+    assert bad.exit_code == 2
     assert ".env.test" in bad.output
 
 
 @pytest.mark.parametrize("verbose", [False, True], ids=["quiet", "verbose"])
-def test_non_utf8_env_file_exits_2_naming_only_the_file(  # noqa: PLR0913
+def test_non_utf8_env_file_exits_2_naming_only_the_file(
     runner, tmp_path, params, errors, verbose
 ):
     cfg = secret_only_no_env_file(tmp_path)
     (tmp_path / ".env.test").write_bytes(b"DB_PW=p\xe9ssw0rd\n")
     args = ["--verbose"] if verbose else []
     result = runner.invoke(cli, [*args, "secrets", "create", "test", "--config", cfg])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     text = everything(result, errors)
     assert ".env.test" in errors[1].getvalue()
     assert "UTF-8" in errors[1].getvalue()

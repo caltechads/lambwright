@@ -84,7 +84,7 @@ class TestConfiguration:
 
     def test_load_config_error(self):
         """Test loading configuration with error."""
-        with (  # noqa: SIM117
+        with (
             patch(
                 "lambwright.settings.Settings.model_config",
                 {"extra": "ignore", "env_prefix": "LAMBWRIGHT_"},
@@ -228,7 +228,7 @@ class TestConfiguration:
 
         # Test that setting extra attributes doesn't affect the model
         # (this tests the extra="ignore" behavior)
-        settings._extra_data = {"unknown_field": "should be ignored"}  # noqa: SLF001
+        settings._extra_data = {"unknown_field": "should be ignored"}
         assert not hasattr(settings, "unknown_field")
 
     def test_settings_field_types(self):

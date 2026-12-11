@@ -22,7 +22,7 @@ from lambwright.services.gateway import (
 from lambwright.services.secret_service import SecretService
 from tests.fakes import FakeParameterGateway
 from tests.test_cli_secrets import KMS, everything, write
-from tests.test_cli_secrets import errors as errors  # noqa: PLC0414
+from tests.test_cli_secrets import errors as errors
 from tests.test_release_service import FakeGateway
 
 OLD = "old-sentinel-value"

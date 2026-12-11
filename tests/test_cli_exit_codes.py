@@ -48,7 +48,7 @@ def test_preflight_failure_exits_2_and_names_every_failing_check(
     Gw.exists = False
     _patch(monkeypatch, Gw, MissingEcr)
     result = runner.invoke(cli, [command, "test", "--config", write(tmp_path)])
-    assert result.exit_code == 2  # noqa: PLR2004
+    assert result.exit_code == 2
     text = result.output + errors.getvalue()
     assert "app-a-test" in text
     assert "reg/app:1.0.0" in text
