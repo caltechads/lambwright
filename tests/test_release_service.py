@@ -11,9 +11,10 @@ from lambwright.exc import (
     ReleaseError,
 )
 from lambwright.models.config import Config, FunctionSpec
+from lambwright.models.vpc import VpcSpec
 from lambwright.services.config_loader import resolve
 from lambwright.services.env_files import EnvValues
-from lambwright.services.gateway import AliasState
+from lambwright.services.gateway import AliasState, LiveConfiguration
 from lambwright.services.preflight import (
     ImageTagExists,
     NoReleaseInProgress,
@@ -33,6 +34,19 @@ class FakeGateway:
         self.alias = AliasState("2")
         #: What ``get_environment`` returns: the live Version's variables.
         self.live_environment: dict[str, str] = {}
+        #: What ``get_live_configuration`` returns; tests replace it.
+        self.live = LiveConfiguration(
+            version="$LATEST",
+            image_uri=None,
+            command=[],
+            memory=256,
+            timeout=30,
+            ephemeral_storage=512,
+            environment={},
+        )
+
+    def get_live_configuration(self, n):
+        return self.live
 
     def get_environment(self, n, a):
         return dict(self.live_environment)
@@ -40,11 +54,11 @@ class FakeGateway:
     def update_code(self, n, image):
         self.calls.append(("code", image))
 
-    def update_configuration(self, spec):
-        self.calls.append(("config", spec.memory))
+    def update_configuration(self, spec, *, send_vpc):
+        self.calls.append(("config", spec.memory, send_vpc))
 
-    def wait_updated(self, n):
-        self.calls.append(("wait",))
+    def wait_updated(self, n, *, vpc_change=False):
+        self.calls.append(("wait", vpc_change))
 
     def publish_version(self, n, d):
         self.versions.append(str(len(self.versions) + 1))
@@ -292,12 +306,127 @@ def test_release_sends_pinned_environment():
     sent: list[dict[str, str]] = []
 
     class Recording(FakeGateway):
-        def update_configuration(self, spec):
+        def update_configuration(self, spec, *, send_vpc):
             sent.append(dict(spec.environment))
-            super().update_configuration(spec)
+            super().update_configuration(spec, send_vpc=send_vpc)
 
     spec = SPEC.model_copy(update={"environment": {"DB": "ssm:/p/test/db", "A": "b"}})
     ReleaseService(
         Recording(), pinner=SecretPinner(params), sleep=lambda _: None
     ).release(spec)
     assert sent == [{"DB": "ssm:/p/test/db:1", "A": "b"}]
+
+
+BOUND = SPEC.model_copy(
+    update={"vpc": VpcSpec(subnets=["subnet-1", "subnet-2"], security_groups=["sg-1"])}
+)
+
+
+def _live(subnets=(), groups=()):
+    return LiveConfiguration(
+        version="$LATEST",
+        image_uri=None,
+        command=[],
+        memory=256,
+        timeout=30,
+        ephemeral_storage=512,
+        environment={},
+        subnets=list(subnets),
+        security_groups=list(groups),
+    )
+
+
+@pytest.mark.parametrize(
+    ("spec", "live", "kind", "send"),
+    [
+        (BOUND, _live(), "binding", True),
+        (BOUND, _live(["subnet-9"], ["sg-1"]), "rebinding", True),
+        (BOUND, _live(["subnet-2", "subnet-1"], ["sg-1"]), "", True),
+        (SPEC, _live(["subnet-1"], ["sg-1"]), "unbinding", True),
+        (SPEC, _live(), "", False),
+    ],
+    ids=["binding", "rebinding", "unchanged", "unbinding", "never-bound"],
+)
+def test_release_sends_and_reports_the_binding(spec, live, kind, send):
+    gw = FakeGateway()
+    gw.live = live
+    lines: list[str] = []
+    ReleaseService(gw, progress=lines.append, sleep=lambda _: None).release(spec)
+    assert [c for c in gw.calls if c[0] == "config"] == [("config", 256, send)]
+    assert [c for c in gw.calls if c[0] == "wait"] == [
+        ("wait", False),
+        ("wait", send),
+    ]
+    reported = [line for line in lines if line.endswith(" vpc")]
+    assert reported == ([f"p-hello-test: {kind} vpc"] if kind else [])
+
+
+def test_unbound_function_never_receives_vpc_config():
+    gw = FakeGateway()
+    svc(gw).release(SPEC)
+    assert ("config", 256, False) in gw.calls
+
+
+def test_release_stops_before_publish_when_binding_fails():
+    class Refusing(FakeGateway):
+        def update_configuration(self, spec, *, send_vpc):
+            raise ReleaseError("p-hello-test: vpc update failed: x")
+
+    gw = Refusing()
+    with pytest.raises(ReleaseError, match="vpc update failed"):
+        svc(gw).release(BOUND)
+    assert "publish" not in [c[0] for c in gw.calls]
+
+
+def test_release_stops_before_publish_when_the_binding_wait_fails():
+    class Failing(FakeGateway):
+        def wait_updated(self, n, *, vpc_change=False):
+            super().wait_updated(n, vpc_change=vpc_change)
+            if vpc_change:
+                raise ReleaseError("p-hello-test: vpc update failed: x")
+
+    gw = Failing()
+    with pytest.raises(ReleaseError, match="vpc update failed"):
+        svc(gw).release(BOUND)
+    assert "publish" not in [c[0] for c in gw.calls]
+
+
+def test_release_reads_live_after_the_image_update():
+    class Reading(FakeGateway):
+        def get_live_configuration(self, n):
+            self.calls.append(("live",))
+            return super().get_live_configuration(n)
+
+    gw = Reading()
+    svc(gw).release(BOUND)
+    kinds = [c[0] for c in gw.calls]
+    assert kinds[:5] == ["code", "wait", "live", "config", "wait"]
+
+
+def test_missing_function_on_the_live_read_is_a_release_error():
+    class Missing(FakeGateway):
+        def get_live_configuration(self, n):
+            raise LookupError("function p-hello-test does not exist")
+
+    with pytest.raises(ReleaseError, match="does not exist"):
+        svc(Missing()).release(BOUND)
+
+
+def test_pinned_release_keeps_the_binding():
+    from lambwright.services.secret_pinner import SecretPinner
+    from tests.fakes import FakeParameterGateway
+
+    params = FakeParameterGateway()
+    params.put("/p/test/db", "v", "arn")
+    sent: list[VpcSpec | None] = []
+
+    class Recording(FakeGateway):
+        def update_configuration(self, spec, *, send_vpc):
+            sent.append(spec.vpc)
+            super().update_configuration(spec, send_vpc=send_vpc)
+
+    spec = BOUND.model_copy(update={"environment": {"DB": "ssm:/p/test/db"}})
+    ReleaseService(
+        Recording(), pinner=SecretPinner(params), sleep=lambda _: None
+    ).release(spec)
+    assert sent == [BOUND.vpc]

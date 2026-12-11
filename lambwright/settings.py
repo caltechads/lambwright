@@ -52,6 +52,16 @@ class Settings(BaseSettings):
         description="S3 bucket where lambwright release zips are published",
     )
 
+    #: Most polls ``wait_updated`` makes, one second apart, after a VPC change.
+    vpc_wait_attempts: int = Field(
+        default=900,
+        ge=1,
+        description=(
+            "Most one-second polls Release makes waiting for a Function's VPC "
+            "binding to finish updating"
+        ),
+    )
+
     # Output settings
     default_output_format: Literal["table", "json", "text"] = Field(
         default="table", description="Default output format"

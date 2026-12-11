@@ -258,7 +258,7 @@ class RecordingLambda(FakeGateway):
         self.environments: dict[str, dict[str, str]] = {}
         RecordingLambda.instances.append(self)
 
-    def update_configuration(self, spec):
+    def update_configuration(self, spec, *, send_vpc):
         self.environments[spec.function_name] = dict(spec.environment)
 
 

@@ -42,6 +42,10 @@ class LiveConfiguration:
     ephemeral_storage: int
     #: Environment variables.
     environment: dict[str, str]
+    #: Subnet IDs of the VPC binding; empty when the Function is not bound.
+    subnets: list[str] = field(default_factory=list)
+    #: Security group IDs of the VPC binding; empty when not bound.
+    security_groups: list[str] = field(default_factory=list)
 
 
 class LambdaGateway(Protocol):
@@ -50,11 +54,31 @@ class LambdaGateway(Protocol):
     def update_code(self, function_name: str, image_uri: str) -> None:
         """Point ``$LATEST`` at an Image."""
 
-    def update_configuration(self, spec: FunctionSpec) -> None:
-        """Set command, memory, timeout, ephemeral storage and environment."""
+    def update_configuration(self, spec: FunctionSpec, *, send_vpc: bool) -> None:
+        """
+        Set command, memory, timeout, ephemeral storage and environment.
 
-    def wait_updated(self, function_name: str) -> None:
-        """Block until the last update of ``$LATEST`` succeeded."""
+        Args:
+            spec: The Function for the Environment.
+
+        Keyword Args:
+            send_vpc: Also send ``VpcConfig``: the binding in ``spec.vpc``, or two
+                empty lists to unbind when ``spec.vpc`` is ``None``.
+
+        """
+
+    def wait_updated(self, function_name: str, *, vpc_change: bool = False) -> None:
+        """
+        Block until the last update of ``$LATEST`` succeeded.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Keyword Args:
+            vpc_change: The update changed the VPC binding, which Lambda takes far
+                longer to apply; wait up to ``Settings.vpc_wait_attempts`` polls.
+
+        """
 
     def publish_version(self, function_name: str, description: str) -> str:
         """Publish ``$LATEST`` and return the new Version number."""
@@ -110,10 +134,14 @@ class BotocraftGateway:
     Args:
         profile: AWS profile.
         region: AWS region.
+        vpc_wait_attempts: Most polls to wait after a VPC binding change;
+            ``None`` reads ``Settings().vpc_wait_attempts`` when the wait starts.
 
     """
 
-    def __init__(self, profile: str, region: str) -> None:
+    def __init__(
+        self, profile: str, region: str, vpc_wait_attempts: int | None = None
+    ) -> None:
         """Bind botocraft's managers to a session for the Environment."""
         import boto3  # noqa: PLC0415
         from botocraft.services.lambda_ import LambdaAlias, LambdaFunction  # noqa: PLC0415
@@ -121,6 +149,8 @@ class BotocraftGateway:
         session = boto3.Session(profile_name=profile, region_name=region)
         self._fns = LambdaFunction.objects.using(session)
         self._aliases = LambdaAlias.objects.using(session)
+        #: Most polls after a VPC binding change; ``None`` defers to ``Settings``.
+        self._vpc_wait_attempts = vpc_wait_attempts
 
     def _fn(self, function_name: str):
         fn = self._fns.get(function_name)
@@ -147,17 +177,22 @@ class BotocraftGateway:
         """Point ``$LATEST`` at an Image."""
         self._fns.update_code(function_name, image_uri)
 
-    def configuration_model(self, spec: FunctionSpec):
+    def configuration_model(self, spec: FunctionSpec, *, send_vpc: bool):
         """
         Build the minimal model sent to ``update_function_configuration``.
 
         Only fields lambwright owns are set.  The model is never filled from a
         ``get``, because that would echo response-only fields (e.g. ``VpcConfig.VpcId``)
         that the API rejects.  Botocraft drops ``None`` fields, so the rest are
-        left unchanged.
+        left unchanged.  ``VpcConfig`` is set only when ``send_vpc``; a Function that
+        was never bound never receives it.
 
         Args:
             spec: The Function for the Environment.
+
+        Keyword Args:
+            send_vpc: Send ``VpcConfig``: ``spec.vpc``'s binding, or two empty lists
+                (an unbinding) when ``spec.vpc`` is ``None``.
 
         Returns:
             A ``LambdaFunction`` with only owned fields set.
@@ -167,6 +202,7 @@ class BotocraftGateway:
             LambdaEnvironment,
             LambdaEphemeralStorage,
             LambdaFunction,
+            LambdaFunctionVpcConfig,
             LambdaImageConfig,
         )
 
@@ -182,15 +218,84 @@ class BotocraftGateway:
         # botocraft defaults this to [], and update() sends any non-None value; an
         # empty list tells Lambda to remove the function's file systems.
         model.FileSystemConfigs = None  # type: ignore[assignment]
+        if send_vpc:
+            vpc = spec.vpc
+            model.VpcConfig = LambdaFunctionVpcConfig(
+                SubnetIds=list(vpc.subnets) if vpc else [],
+                SecurityGroupIds=list(vpc.security_groups) if vpc else [],
+            )
         return model
 
-    def update_configuration(self, spec: FunctionSpec) -> None:
-        """Set command, memory, timeout, ephemeral storage and environment."""
-        self._fns.update(self.configuration_model(spec))
+    def update_configuration(self, spec: FunctionSpec, *, send_vpc: bool) -> None:
+        """
+        Set command, memory, timeout, ephemeral storage and environment.
 
-    def wait_updated(self, function_name: str) -> None:
-        """Block until the last update of ``$LATEST`` succeeded."""
-        self._fn(function_name).wait_until_updated()
+        Args:
+            spec: The Function for the Environment.
+
+        Keyword Args:
+            send_vpc: Also send ``VpcConfig`` (a binding or an unbinding).
+
+        Raises:
+            ReleaseError: If ``send_vpc`` and Lambda refused the update; the message
+                names the Function, ``vpc`` and the AWS error.
+
+        """
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        from lambwright.exc import ReleaseError  # noqa: PLC0415
+
+        model = self.configuration_model(spec, send_vpc=send_vpc)
+        try:
+            self._fns.update(model)
+        except ClientError as err:
+            if not send_vpc:
+                raise
+            error = err.response.get("Error", {})
+            msg = (
+                f"{spec.function_name}: vpc update failed: "
+                f"{error.get('Code', '')}: {error.get('Message', '')}"
+            )
+            raise ReleaseError(msg) from err
+
+    def wait_updated(self, function_name: str, *, vpc_change: bool = False) -> None:
+        """
+        Block until the last update of ``$LATEST`` succeeded.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Keyword Args:
+            vpc_change: The update changed the VPC binding; allow up to
+                ``vpc_wait_attempts`` polls instead of botocore's default.
+
+        Raises:
+            ReleaseError: If ``vpc_change`` and the update failed; the message names
+                the Function, ``vpc`` and Lambda's reason code and reason.
+
+        """
+        fn = self._fn(function_name)
+        if not vpc_change:
+            fn.wait_until_updated()
+            return
+        from botocore.exceptions import WaiterError  # noqa: PLC0415
+
+        from lambwright.exc import ReleaseError  # noqa: PLC0415
+        from lambwright.settings import Settings  # noqa: PLC0415
+
+        attempts = self._vpc_wait_attempts
+        if attempts is None:
+            attempts = Settings().vpc_wait_attempts
+        try:
+            fn.wait_until_updated(max_attempts=attempts)
+        except WaiterError as err:
+            latest = self._fn(function_name)
+            msg = (
+                f"{function_name}: vpc update failed: "
+                f"{latest.LastUpdateStatusReasonCode or ''}: "
+                f"{latest.LastUpdateStatusReason or ''}"
+            )
+            raise ReleaseError(msg) from err
 
     def publish_version(self, function_name: str, description: str) -> str:
         """Publish ``$LATEST`` and return the new Version number."""
@@ -308,6 +413,7 @@ class BotocraftGateway:
         command = image.ImageConfig.Command if image and image.ImageConfig else None
         storage = fn.EphemeralStorage
         variables = fn.Environment.Variables if fn.Environment else None
+        vpc = fn.VpcConfig
         return LiveConfiguration(
             version=str(fn.Version),
             image_uri=None,
@@ -316,6 +422,8 @@ class BotocraftGateway:
             timeout=int(fn.Timeout or 0),
             ephemeral_storage=int(storage.Size) if storage and storage.Size else 512,
             environment=dict(variables or {}),
+            subnets=list((vpc.SubnetIds if vpc else None) or []),
+            security_groups=list((vpc.SecurityGroupIds if vpc else None) or []),
         )
 
     def get_environment(self, function_name: str, alias: str) -> dict[str, str]:

@@ -105,6 +105,18 @@ class TestConfiguration:
         assert Settings.model_fields["log_level"].description == "Logging level"
         assert Settings.model_fields["log_file"].description == "Log file path"
 
+    def test_vpc_wait_attempts_default_and_env(self, monkeypatch):
+        """The ceiling on polls after a VPC change defaults to 900 and is settable."""
+        monkeypatch.delenv("LAMBWRIGHT_VPC_WAIT_ATTEMPTS", raising=False)
+        assert Settings().vpc_wait_attempts == 900
+
+        monkeypatch.setenv("LAMBWRIGHT_VPC_WAIT_ATTEMPTS", "5")
+        assert Settings().vpc_wait_attempts == 5
+
+        monkeypatch.setenv("LAMBWRIGHT_VPC_WAIT_ATTEMPTS", "0")
+        with pytest.raises(ValueError, match="vpc_wait_attempts"):
+            Settings()
+
     def test_settings_model_config(self):
         """Test that model_config is properly configured."""
         settings = Settings()

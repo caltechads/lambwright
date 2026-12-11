@@ -11,7 +11,9 @@ import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
+from lambwright.exc import ReleaseError
 from lambwright.models.config import FunctionSpec
+from lambwright.models.vpc import VpcSpec
 from lambwright.services.gateway import BotocraftGateway
 
 SPEC = FunctionSpec(
@@ -25,6 +27,18 @@ SPEC = FunctionSpec(
     ephemeral_storage=512,
     environment={},
 )
+BOUND = SPEC.model_copy(
+    update={"vpc": VpcSpec(subnets=["subnet-1", "subnet-2"], security_groups=["sg-1"])}
+)
+OWNED = {
+    "FunctionName": "p-h-test",
+    "Description": "d",
+    "MemorySize": 256,
+    "Timeout": 30,
+    "EphemeralStorage": {"Size": 512},
+    "Environment": {"Variables": {}},
+    "ImageConfig": {"Command": ["p.functions.h.handler"]},
+}
 
 
 @pytest.fixture
@@ -39,25 +53,162 @@ def gw():
 
     g._fns = LambdaFunction.objects.using(session)
     g._aliases = LambdaAlias.objects.using(session)
+    g._vpc_wait_attempts = None
     return g
 
 
 def test_update_configuration_sends_only_owned_fields(gw):
     with Stubber(gw._fns.client) as stub:
         stub.add_response(
-            "update_function_configuration",
-            {"FunctionName": SPEC.function_name},
-            {
-                "FunctionName": "p-h-test",
-                "Description": "d",
-                "MemorySize": 256,
-                "Timeout": 30,
-                "EphemeralStorage": {"Size": 512},
-                "Environment": {"Variables": {}},
-                "ImageConfig": {"Command": ["p.functions.h.handler"]},
-            },
+            "update_function_configuration", {"FunctionName": SPEC.function_name}, OWNED
         )
-        gw.update_configuration(SPEC)  # Stubber fails on any extra or invalid argument
+        gw.update_configuration(SPEC, send_vpc=False)  # fails on any extra argument
+        stub.assert_no_pending_responses()
+
+
+def test_binding_sends_vpc_config(gw):
+    expected = {
+        **OWNED,
+        "VpcConfig": {
+            "SubnetIds": ["subnet-1", "subnet-2"],
+            "SecurityGroupIds": ["sg-1"],
+        },
+    }
+    with Stubber(gw._fns.client) as stub:
+        stub.add_response(
+            "update_function_configuration", {"FunctionName": "p-h-test"}, expected
+        )
+        gw.update_configuration(BOUND, send_vpc=True)
+        stub.assert_no_pending_responses()
+
+
+def test_unbinding_sends_empty_lists(gw):
+    expected = {**OWNED, "VpcConfig": {"SubnetIds": [], "SecurityGroupIds": []}}
+    with Stubber(gw._fns.client) as stub:
+        stub.add_response(
+            "update_function_configuration", {"FunctionName": "p-h-test"}, expected
+        )
+        gw.update_configuration(SPEC, send_vpc=True)
+        stub.assert_no_pending_responses()
+
+
+@pytest.mark.parametrize(
+    ("vpc_config", "subnets", "groups"),
+    [
+        (
+            {
+                "SubnetIds": ["subnet-1"],
+                "SecurityGroupIds": ["sg-1"],
+                "VpcId": "vpc-1",
+            },
+            ["subnet-1"],
+            ["sg-1"],
+        ),
+        (None, [], []),
+        ({"SubnetIds": [], "SecurityGroupIds": [], "VpcId": ""}, [], []),
+    ],
+    ids=["bound", "no-vpc-config", "empty-lists"],
+)
+def test_live_configuration_reads_vpc(gw, vpc_config, subnets, groups):
+    response = {"FunctionName": "p-h-test", "Version": "$LATEST"}
+    if vpc_config is not None:
+        response["VpcConfig"] = vpc_config
+    with Stubber(gw._fns.client) as stub:
+        stub.add_response(
+            "get_function_configuration", response, {"FunctionName": "p-h-test"}
+        )
+        live = gw.get_live_configuration("p-h-test")
+    assert live.subnets == subnets
+    assert live.security_groups == groups
+
+
+class _Recorder:
+    def __init__(self):
+        self.calls = []
+
+    def wait_until_updated(self, **kwargs):
+        self.calls.append(kwargs)
+
+
+def test_vpc_wait_uses_the_configured_ceiling(gw):
+    recorder = _Recorder()
+    gw._fn = lambda _name: recorder
+    gw.wait_updated("f", vpc_change=True)
+    gw.wait_updated("f")
+    assert recorder.calls == [{"max_attempts": 900}, {}]
+
+    gw._vpc_wait_attempts = 5
+    gw.wait_updated("f", vpc_change=True)
+    assert recorder.calls[-1] == {"max_attempts": 5}
+
+
+def test_vpc_wait_ceiling_comes_from_the_constructor_argument(monkeypatch):
+    real = boto3.Session
+
+    def offline(profile_name, region_name):
+        return real(
+            aws_access_key_id="x",
+            aws_secret_access_key="x",  # noqa: S106
+            region_name=region_name,
+        )
+
+    monkeypatch.setattr("boto3.Session", offline)
+    assert BotocraftGateway("p", "us-west-2", vpc_wait_attempts=7)._vpc_wait_attempts == 7
+    assert BotocraftGateway("p", "us-west-2")._vpc_wait_attempts is None
+
+
+def test_refused_binding_names_function_and_vpc(gw):
+    with Stubber(gw._fns.client) as stub:
+        stub.add_client_error(
+            "update_function_configuration",
+            "InvalidParameterValueException",
+            "bad subnet",
+        )
+        with pytest.raises(
+            ReleaseError, match="p-h-test: vpc update failed: InvalidParameterValue"
+        ):
+            gw.update_configuration(BOUND, send_vpc=True)
+
+
+def test_refused_update_without_vpc_is_not_wrapped(gw):
+    with Stubber(gw._fns.client) as stub:
+        stub.add_client_error(
+            "update_function_configuration",
+            "InvalidParameterValueException",
+            "bad subnet",
+        )
+        with pytest.raises(ClientError):
+            gw.update_configuration(SPEC, send_vpc=False)
+
+
+def test_failed_wait_reports_the_reason_code(gw):
+    # botocraft's waiter builds its own client, so share one client per service.
+    session = gw._fns.session
+    clients = {}
+    real_client = session.client
+    session.client = lambda name, **kw: clients.setdefault(name, real_client(name, **kw))
+    gw._fns = gw._fns.using(session)
+    failed = {"Configuration": {"FunctionName": "p-h-test", "LastUpdateStatus": "Failed"}}
+    reread = {
+        "FunctionName": "p-h-test",
+        "LastUpdateStatus": "Failed",
+        "LastUpdateStatusReasonCode": "InvalidSubnet",
+        "LastUpdateStatusReason": "x",
+    }
+    with Stubber(gw._fns.client) as stub:
+        # _fn reads the function; the waiter polls GetFunction; the re-read is
+        # another get_function_configuration.
+        stub.add_response(
+            "get_function_configuration",
+            {"FunctionName": "p-h-test"},
+            {"FunctionName": "p-h-test"},
+        )
+        stub.add_response("get_function", failed, {"FunctionName": "p-h-test"})
+        stub.add_response(
+            "get_function_configuration", reread, {"FunctionName": "p-h-test"}
+        )
+        with pytest.raises(ReleaseError, match="p-h-test: vpc update failed: InvalidSubnet"):
+            gw.wait_updated("p-h-test", vpc_change=True)
         stub.assert_no_pending_responses()
 
 

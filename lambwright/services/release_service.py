@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from lambwright.exc import ConflictError, PreflightError, ReleaseError
+from lambwright.services.vpc_binding import VpcBindingClassifier
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -44,6 +45,8 @@ class ReleaseService:
         preflight: Checks run before a Release writes anything; ``None`` skips them.
         redact: Masks sensitive Lookup values in every message the service emits.
         pinner: Pins ``ssm:`` references to current versions; ``None`` skips pinning.
+        classifier: Compares the ``vpc:`` block with the live binding; ``None`` uses
+            a default :py:class:`VpcBindingClassifier`.
 
     """
 
@@ -55,6 +58,7 @@ class ReleaseService:
         preflight: Preflight | None = None,
         redact: Callable[[str], str] = str,
         pinner: SecretPinner | None = None,
+        classifier: VpcBindingClassifier | None = None,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
@@ -64,6 +68,8 @@ class ReleaseService:
         self._preflight = preflight
         #: Pins ``ssm:`` references at Release; ``None`` skips pinning.
         self._pinner = pinner
+        #: Decides whether a Release sends ``VpcConfig`` and what it reports.
+        self._classifier = classifier or VpcBindingClassifier()
 
     def _say(self, text: str) -> None:
         """
@@ -123,15 +129,40 @@ class ReleaseService:
         self._say(f"{name}: update code -> {spec.image}")
         self._gw.update_code(name, spec.image)
         self._gw.wait_updated(name)
-        self._say(f"{name}: update configuration")
-        self._gw.update_configuration(spec)
-        self._gw.wait_updated(name)
+        self._configure(spec)
         version = self._gw.publish_version(name, spec.description)
         self._gw.wait_version_active(name, version)
         self._say(f"{name}: published version {version}")
         if promote:
             self.promote(name, version, steps=steps, interval=interval)
         return ReleaseResult(name, version, previous, promoted=promote)
+
+    def _configure(self, spec: FunctionSpec) -> None:
+        """
+        Update ``$LATEST``'s configuration, binding or unbinding its VPC if needed.
+
+        The live binding is read after the image update, so the comparison is
+        against what the Function has now.
+
+        Args:
+            spec: The Function for the Environment.
+
+        Raises:
+            ReleaseError: If the Function is missing, or Lambda refuses or fails
+                the update.
+
+        """
+        name = spec.function_name
+        try:
+            live = self._gw.get_live_configuration(name)
+        except LookupError as exc:
+            raise ReleaseError(str(exc)) from exc
+        change = self._classifier.classify(spec.vpc, live)
+        if change.kind:
+            self._say(f"{name}: {change.kind} vpc")
+        self._say(f"{name}: update configuration")
+        self._gw.update_configuration(spec, send_vpc=change.send)
+        self._gw.wait_updated(name, vpc_change=change.send)
 
     def _run_preflight(self, spec: FunctionSpec) -> None:
         """
