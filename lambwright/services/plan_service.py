@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 
 from lambwright.services.secret_pinner import SSM_REFERENCE
 from lambwright.services.validate_service import Problem
+from lambwright.services.vpc_binding import VpcBindingClassifier
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -110,6 +111,8 @@ class PlanService:
         preflight: The checks Release runs first.
         redact: Masks sensitive Lookup values in text; applied to every value
             and message in the result.
+        classifier: The comparison of a ``vpc:`` block with the live binding;
+            the one Release uses.  Defaults to a new ``VpcBindingClassifier``.
 
     """
 
@@ -118,11 +121,14 @@ class PlanService:
         gateway: LambdaGateway,
         preflight: Preflight,
         redact: Callable[[str], str] | None = None,
+        classifier: VpcBindingClassifier | None = None,
     ) -> None:
         """Hold the collaborators."""
         self._gateway = gateway
         self._preflight = preflight
         self._redact = redact or (lambda text: text)
+        #: The comparison of a ``vpc:`` block with the live binding.
+        self._classifier = classifier or VpcBindingClassifier()
 
     def plan(self, specs: Sequence[FunctionSpec]) -> PlanResult:
         """
@@ -147,6 +153,7 @@ class PlanService:
             except LookupError:
                 continue
             result.changes.extend(self._diff(spec, live))
+            result.changes.extend(self._vpc_diff(spec, live))
             result.changes.extend(self._env_diff(spec, live))
             if live.image_uri is None:
                 result.notes.append(
@@ -186,6 +193,30 @@ class PlanService:
             )
             for name, old, new in pairs
             if old != new
+        ]
+
+    def _vpc_diff(
+        self, spec: FunctionSpec, live: LiveConfiguration
+    ) -> list[PlanChange]:
+        """
+        Compare one Function's ``vpc:`` block with its live binding.
+
+        Args:
+            spec: What Release would send.
+            live: What is configured now.
+
+        Returns:
+            One change per binding field whose IDs differ, as sorted lists.
+
+        """
+        return [
+            PlanChange(
+                spec.function_name,
+                f"vpc.{name}",
+                self._redact(str(old)),
+                self._redact(str(new)),
+            )
+            for name, old, new in self._classifier.field_changes(spec.vpc, live)
         ]
 
     def _env_diff(

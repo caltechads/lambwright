@@ -7,6 +7,7 @@ import pytest
 from botocore.stub import Stubber
 
 from lambwright.models.config import FunctionSpec
+from lambwright.models.vpc import VpcSpec
 from lambwright.services.gateway import BotocraftGateway, LiveConfiguration
 from lambwright.services.lookups import LookupValues, Output
 from lambwright.services.plan_service import PlanService
@@ -75,6 +76,53 @@ def service(gw, checks=(), **kwargs):
 
 def live(**changes):
     return LiveConfiguration(**{**LIVE.__dict__, **changes})
+
+
+BLOCK = VpcSpec(subnets=["subnet-1", "subnet-2"], security_groups=["sg-1"])
+BOUND_SPEC = SPEC.model_copy(update={"vpc": BLOCK})
+BOUND_LIVE = {"subnets": ["subnet-1", "subnet-2"], "security_groups": ["sg-1"]}
+
+
+def vpc_changes(spec, live_config, **kwargs):
+    result = service(ReadOnlyGateway(live_config), **kwargs).plan([spec])
+    return {c.field: (c.old, c.new, c.kind) for c in result.changes}
+
+
+def test_vpc_block_against_unbound_live_reports_both_fields():
+    got = vpc_changes(BOUND_SPEC, live())
+    assert got == {
+        "vpc.subnets": ("[]", "['subnet-1', 'subnet-2']", ""),
+        "vpc.security_groups": ("[]", "['sg-1']", ""),
+    }
+
+
+def test_vpc_same_ids_in_another_order_report_nothing():
+    reordered = live(subnets=["subnet-2", "subnet-1"], security_groups=["sg-1"])
+    assert vpc_changes(BOUND_SPEC, reordered) == {}
+
+
+def test_vpc_changed_security_group_reports_only_security_groups():
+    got = vpc_changes(BOUND_SPEC, live(**{**BOUND_LIVE, "security_groups": ["sg-9"]}))
+    assert got == {"vpc.security_groups": ("['sg-9']", "['sg-1']", "")}
+
+
+def test_no_vpc_block_and_unbound_live_report_nothing():
+    assert vpc_changes(SPEC, live()) == {}
+
+
+def test_no_vpc_block_and_bound_live_report_the_unbinding():
+    got = vpc_changes(SPEC, live(**BOUND_LIVE))
+    assert got == {
+        "vpc.subnets": ("['subnet-1', 'subnet-2']", "[]", ""),
+        "vpc.security_groups": ("['sg-1']", "[]", ""),
+    }
+
+
+def test_vpc_ids_are_masked_through_redact():
+    got = vpc_changes(
+        BOUND_SPEC, live(), redact=lambda text: text.replace("subnet-1", "***")
+    )
+    assert got["vpc.subnets"] == ("[]", "['***', 'subnet-2']", "")
 
 
 def test_plan_reports_only_changed_fields():

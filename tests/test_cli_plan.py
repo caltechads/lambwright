@@ -53,13 +53,15 @@ class Ecr:
         return True
 
 
-def write(tmp_path, env=None, terraform=False, env_files=None):
+def write(tmp_path, env=None, terraform=False, env_files=None, vpc=None):
     raw = {
         "project": "app",
         "image": "reg/app:${version}",
         "environments": {"test": {"profile": "p", "env_files": env_files or []}},
         "functions": {"a": {"memory": 256, "environment": env or {}}},
     }
+    if vpc is not None:
+        raw["functions"]["a"]["vpc"] = vpc
     if terraform:
         raw["terraform"] = {
             "statefile": "s3://bkt/tf.tfstate",
@@ -86,6 +88,17 @@ def test_plan_prints_changes_and_exits_0(runner, tmp_path, monkeypatch):
     assert "memory" in result.output
     assert "128" in result.output
     assert "256" in result.output
+
+
+def test_plan_prints_the_vpc_binding_change(runner, tmp_path, monkeypatch):
+    patch(monkeypatch)
+    vpc = {"subnets": ["subnet-1", "subnet-2"], "security_groups": ["sg-1"]}
+    cfg = write(tmp_path, vpc=vpc)
+    result = runner.invoke(cli, ["plan", "test", "--config", cfg])
+    assert result.exit_code == 0, result.output
+    assert "vpc.subnets" in result.output
+    assert "subnet-1" in result.output
+    assert "vpc.security_groups" in result.output
 
 
 def test_plan_missing_shell_exits_2_without_crash(runner, tmp_path, monkeypatch):
