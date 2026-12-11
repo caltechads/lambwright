@@ -77,12 +77,25 @@ Ownership table
    * - Environment variables
      - lambwright
      - ``lambwright.yml``, then Release
+   * - VPC binding (subnets, security groups)
+     - lambwright
+     - ``lambwright.yml``, then Release
    * - Secrets
      - lambwright
      - ``make secrets``
    * - Versions, where ``live`` points
      - lambwright
      - ``make release``, ``make promote``, ``make demote``
+
+.. note::
+
+   Lambwright binds a Function to a VPC, but it does not build the network. Terraform
+   owns the subnets, the security groups, the role's network permissions and the routes
+   out of the subnets (to SSM, KMS and any other AWS service the Function calls).
+   Lambwright checks none of it: it passes the IDs in ``lambwright.yml`` to Lambda and
+   does not look at whether they exist or whether the Function can use them. If a
+   bound Function cannot start or cannot reach a service, look at the Terraform side
+   first. See :doc:`/overview/project_file` for the ``vpc:`` block.
 
 Common questions
 ----------------
@@ -96,6 +109,13 @@ Common questions
 *I added a Function to ``lambwright.yml`` but Release says it does not exist.*
    Add its name to ``local.functions`` in ``terraform/app/main.tf`` and apply, so the
    Shell exists. ``lambwright validate`` and ``tests/test_registry.py`` flag the mismatch.
+
+*I bound the Function to a VPC in the Console and Release removed it.*
+   The file is the whole truth about a Function's configuration, and that includes its
+   VPC binding. A Function with no ``vpc:`` block is unbound by its next Release, whoever
+   bound it. If you change the binding by hand, write the same ``vpc:`` block in
+   ``lambwright.yml`` as well. ``lambwright plan`` shows the difference before you
+   Release, so run it first.
 
 *Why are the names in two places?*
    Terraform cannot read lambwright's file reliably (it has ``${...}`` replacements and

@@ -26,6 +26,8 @@ open as a reference for how the pieces fit together.
       lookups:
         ecr_repo_url: ecr_repository_url
         kms_key_arn: kms_key_arn
+        subnets: private_subnet_ids
+        security_groups: lambda_security_group_ids
 
     environments:
       test:
@@ -54,6 +56,9 @@ open as a reference for how the pieces fit together.
         env_files: [".env.hello.${lambwright.environment}"]
         secrets:                               # Function scope
           API_KEY: ${env.API_KEY}
+        vpc:                                   # optional: omit it for no VPC
+          subnets: ${terraform.subnets}
+          security_groups: ${terraform.security_groups}
         per_environment_overrides:
           prod:
             memory: 512
@@ -127,6 +132,121 @@ Secrets, in the project and in a Function, are written as a ``secrets:`` mapping
 
 .. autopydantic_model:: lambwright.models.secrets.SecretsBlock
    :noindex:
+
+.. _vpc-binding:
+
+Running a Function in a VPC
+---------------------------
+
+A Function that must reach a private network, such as a database or an internal API,
+runs in a VPC. Give it a ``vpc:`` block with two lists, and declare the outputs that
+hold them under ``lookups:`` so they can be used as ``${terraform.NAME}``:
+
+.. code-block:: yaml
+
+    terraform:
+      statefile: 's3://my-state-bucket/env:/${lambwright.environment}/myapp/app'
+      lookups:
+        subnets: private_subnet_ids
+        security_groups: lambda_security_group_ids
+
+    functions:
+      hello:
+        handler: myapp.functions.hello.handler
+        vpc:
+          subnets: ${terraform.subnets}
+          security_groups: ${terraform.security_groups}
+
+The block takes exactly these two keys, and both are required; any other key is an
+error.
+
+.. autopydantic_model:: lambwright.models.vpc.VpcSettings
+   :noindex:
+
+``subnets`` takes 1 to 16 IDs and ``security_groups`` takes 1 to 5 (Lambda's limits).
+Each ID is a non-empty string, and no ID may repeat within a list. A literal list is
+checked when the file loads; a list filled from a placeholder is checked right after the
+placeholder is filled, against the same rules. A ``${terraform.X}`` output used here
+must be the whole value and a list (see `Typed placeholders`_). A null output is an
+error that names the placeholder, because both lists are required.
+
+.. important::
+
+   Lambwright checks the number of IDs and nothing else about them. It does not check
+   that an ID has the right format, that the subnet or the group exists, or that the
+   Function's role may use them. Lambda refuses a binding it cannot apply, and Release
+   stops there (see the notes on failure below), but lambwright itself does not look.
+
+**The file is the whole truth about the binding.** A Function with no ``vpc:`` block is
+not in a VPC. Removing the block unbinds the Function on its next Release, and so does
+a binding made by hand in AWS: Release removes it. If you bind a Function by hand, write
+the same ``vpc:`` block in the file, or the next Release undoes it. ``lambwright plan``
+shows the difference first (see below).
+
+**A Function is bound in every Environment, or in none.** Test and prod stay alike on
+purpose. An Environment can change *which* subnets and groups a Function uses, but not
+whether it uses any. Because each Environment reads its own Terraform statefile, a
+``${terraform.X}`` already gives each Environment its own IDs, so you rarely need an
+override. If you hardcode IDs that differ between Environments, override them:
+
+.. code-block:: yaml
+
+    functions:
+      hello:
+        handler: myapp.functions.hello.handler
+        vpc:
+          subnets: [subnet-0a1b2c3d, subnet-4e5f6a7b]
+          security_groups: [sg-0a1b2c3d]
+        per_environment_overrides:
+          prod:
+            vpc:
+              subnets: [subnet-8c9d0e1f, subnet-2a3b4c5d]   # replaces the list above
+                                                            # security_groups: unchanged
+
+.. autopydantic_model:: lambwright.models.vpc.VpcOverride
+   :noindex:
+
+An override ``vpc`` takes the same two keys, both optional, and is merged into the
+Function's block key by key. A list in the override **replaces** the whole list. A key
+the override leaves out, or sets to null (written, or from a ``${terraform.X}`` that is
+null), keeps the Function's value, so ``vpc: {}`` in an override changes nothing. An
+override ``vpc`` on a Function that has no ``vpc:`` block is refused when the file
+loads, with a message that says why. The merged block is checked as a whole, so the
+limits above apply to what an Environment ends up with.
+
+**What a Release does.** Each Release reads the Function's live binding and compares it
+with the file. It prints ``<function_name>: binding vpc``, ``<function_name>: rebinding
+vpc`` or ``<function_name>: unbinding vpc`` when the binding changes: from none to
+some, from one set of IDs to another, or from some to none. The same IDs in a different
+order are no change. A Function that has a ``vpc:`` block gets its binding sent on every
+Release, even an unchanged one, and says nothing about it. A Function that was never
+bound, and has no block, never has a binding sent.
+
+A Version is published only after Lambda has applied the binding. If Lambda refuses the
+binding, or fails to apply it, Release stops before it publishes: no new Version
+exists and ``live`` does not move. The error names the Function and ``vpc``. The new
+Image is already on ``$LATEST``, and so may be the binding that failed, so fix the
+cause and run the Release again; it reads the live state afresh and sends the binding
+again. After a failed unbinding, run ``lambwright plan`` to confirm that the binding is
+gone. The first bind of a Function is slow, because Lambda creates network interfaces
+for it (see :doc:`/overview/faq`).
+
+**What ``plan`` shows.** ``lambwright plan`` lists the binding as ``vpc.subnets`` and
+``vpc.security_groups`` changes, with sorted lists, when they differ from the live
+ones. A Function that was bound by hand, and has no ``vpc:`` block, shows both lists
+going to empty, which is the unbinding the next Release performs.
+
+.. note::
+
+   ``Ipv6AllowedForDualStack`` is not exposed. Release sends only the two lists, so a
+   value you set by hand on the Function falls back to Lambda's default whenever Release
+   changes the binding.
+
+   A published Version keeps the binding it was released with. A Demote moves ``live``
+   back to an earlier Version with that Version's old binding, and does not re-apply
+   it to ``$LATEST``. The next Release decides again from the file.
+
+What the network needs is not lambwright's to provide: see :doc:`/overview/ownership`.
 
 Names
 -----
@@ -256,7 +376,9 @@ cannot be checked until the placeholder has a value, so it is checked after the
 placeholders are filled, against the same rules. A placeholder can stand in for a
 typed value (a number or a map) in every Function setting and in
 ``per_environment_overrides``: ``description``, ``handler``, ``memory``, ``timeout``,
-``ephemeral_storage``, the ``environment`` map as a whole and each of its values.
+``ephemeral_storage``, the ``environment`` map as a whole and each of its values, and
+the ``subnets`` and ``security_groups`` lists of ``vpc`` (see `Running a Function in a
+VPC`_).
 
 What a placeholder produces:
 

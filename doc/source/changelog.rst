@@ -97,6 +97,25 @@ Enhancements
 - A project Secret takes its value from the Environment's ``env_files`` only, and an
   Environment-level ``env_files`` path that uses ``${lambwright.function}`` fails for
   project Secrets and for ``${env.X}`` in ``image``.
+- Add an optional ``vpc:`` block on a Function, with ``subnets`` (1 to 16) and
+  ``security_groups`` (1 to 5), each a list or a ``${terraform.X}`` that is a list.
+  ``per_environment_overrides.<env>.vpc`` may replace either list for one Environment, but
+  a Function is bound in every Environment or in none, so an override on a Function with
+  no block is refused at load. Lambwright does not check that the IDs exist.
+- ``release`` binds, rebinds or unbinds a Function's VPC to match the file, and prints
+  ``<function_name>: binding vpc``, ``rebinding vpc`` or ``unbinding vpc`` when the binding
+  changes. It waits longer for an update that carries a binding, because the first bind
+  takes about three minutes. If Lambda refuses or fails the binding, Release stops before
+  it publishes a Version, and the error names the Function and ``vpc``.
+- ``plan`` lists ``vpc.subnets`` and ``vpc.security_groups`` as changes when the file and
+  the live binding differ. The order of IDs does not matter.
+- **Behaviour change:** a Function with no ``vpc:`` block is unbound by its next Release,
+  including one that someone bound by hand. ``plan`` shows it first, and ``release``
+  announces it with ``unbinding vpc``.
+- Add the setting ``LAMBWRIGHT_VPC_WAIT_ATTEMPTS`` (default 900, one second each), the most
+  polls Release makes while a binding change is applied.
+- Require ``botocraft>=0.37.4``. Earlier versions fail on an update that carries a VPC
+  binding (0.37.2) or on a ``get`` of a published Version (0.37.3).
 
 Upgrade notes
 ^^^^^^^^^^^^^
@@ -108,6 +127,9 @@ Upgrade notes
 - The ECR tag check needs the IAM permission ``ecr:BatchGetImage`` and looks in the
   session's own registry, so an image in another account's registry may be reported
   missing.
+- If you bound a Function to a VPC by hand, add the matching ``vpc:`` block to
+  ``lambwright.yml`` before the next Release, or Release will unbind it. Run ``plan`` to
+  see which Functions would change.
 
 0.1.0 (YYYY-MM-DD)
 ------------------

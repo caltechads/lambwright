@@ -51,6 +51,24 @@ How do I use feature 1?
     # Filter services by pattern
     lambwright group1 feature1 --arg "foo" --arg "bar"
 
+How do I run a Function in a VPC?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+Add a ``vpc:`` block with ``subnets`` and ``security_groups`` to the Function in
+``lambwright.yml``, and Release. See :ref:`vpc-binding` for the block, its limits, how an
+Environment can override it and what Release and ``plan`` report. Terraform still owns
+the subnets, the groups, the role's network permissions and the routes, and lambwright
+does not check that any of them exist.
+
+Why is the first Release of a bound Function slow?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The first time a Function is bound to a VPC, Lambda creates its network interfaces,
+which took about three minutes when we measured it. Release therefore waits longer for
+an update that carries a binding. It allows up to 900 one-second polls by default;
+set ``LAMBWRIGHT_VPC_WAIT_ATTEMPTS`` to change that ceiling. Later updates, including
+resending the same binding and unbinding, take a few seconds.
+
 Output and Formatting Issues
 ----------------------------
 
