@@ -9,6 +9,7 @@ from pydantic import ValidationError
 
 from lambwright.exc import ConfigurationError
 from lambwright.models.config import Config, FunctionSpec
+from lambwright.models.vpc import VpcSpec
 from lambwright.services.function_names import (
     require_function_name,
     require_project_name,
@@ -359,6 +360,7 @@ def resolve(  # noqa: PLR0913  (config, Environment, version and value sources)
                 memory=merged["memory"],
                 timeout=merged["timeout"],
                 ephemeral_storage=merged["ephemeral_storage"],
+                vpc=VpcSpec(**merged["vpc"]) if merged["vpc"] else None,
                 environment={**merged["environment"], **injected},
                 secrets=secrets,
             )

@@ -220,9 +220,30 @@ class ResolveErrorReport:
         if self._function is None:
             return dotted
         prefix = f"functions.{self._function}"
-        if loc and loc[0] in self._override and self._environment is not None:
+        if self._from_override(loc):
             prefix = f"{prefix}.per_environment_overrides.{self._environment}"
         return f"{prefix}.{dotted}" if dotted else prefix
+
+    def _from_override(self, loc: tuple[Any, ...]) -> bool:
+        """
+        Tell whether the override supplied the field at a location.
+
+        A ``vpc`` key is judged by itself: the override replaces one key of the
+        block and leaves the others to the Function.
+
+        Args:
+            loc: The location, union tags dropped.
+
+        Returns:
+            ``True`` if the field belongs under the override's path.
+
+        """
+        if not loc or loc[0] not in self._override or self._environment is None:
+            return False
+        if loc[0] == "vpc" and len(loc) > 1:
+            vpc = self._override["vpc"]
+            return isinstance(vpc, dict) and loc[1] in vpc
+        return True
 
 
 def _split(

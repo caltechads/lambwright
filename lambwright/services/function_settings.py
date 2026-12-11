@@ -212,6 +212,7 @@ class FunctionSettingsResolver:
         filled = self._fill(
             override, f"{where}.per_environment_overrides.{self._environment}", values
         )
+        filled = _without_null_vpc_keys(filled)
         merged = merge_settings(self._fill(base, where, values), filled)
         try:
             model = FunctionConfig.model_validate(merged, context={"resolved": True})
@@ -268,6 +269,26 @@ class FunctionSettingsResolver:
                 written, filled["environment"], f"{path}.environment"
             )
         return {key: value for key, value in filled.items() if value is not None}
+
+
+def _without_null_vpc_keys(filled: dict[str, Any]) -> dict[str, Any]:
+    """
+    Drop the keys of a filled override's ``vpc`` that a placeholder made null.
+
+    A ``${terraform.X}`` that is null in an override means no override of that
+    key; the same null in the Function's own block stays an error.
+
+    Args:
+        filled: The filled override settings.
+
+    Returns:
+        ``filled``, with ``vpc`` reduced to its non-null keys.
+
+    """
+    vpc = filled.get("vpc")
+    if not isinstance(vpc, dict):
+        return filled
+    return {**filled, "vpc": {k: v for k, v in vpc.items() if v is not None}}
 
 
 def _refuse_null_variables(
