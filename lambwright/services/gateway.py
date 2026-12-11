@@ -1,4 +1,4 @@
-"""The Lambda calls lambwright makes, behind a small interface so tests can fake them."""
+"""The Lambda calls lambwright makes, behind an interface so tests can fake them."""
 
 from __future__ import annotations
 

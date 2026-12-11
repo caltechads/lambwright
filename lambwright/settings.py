@@ -10,9 +10,8 @@ from typing import Literal
 from pydantic import Field
 from pydantic_settings import (
     BaseSettings,
-    EnvSettingsSource,
-    SettingsConfigDict,
     PydanticBaseSettingsSource,
+    SettingsConfigDict,
     TomlConfigSettingsSource,
 )
 
@@ -79,10 +78,14 @@ class Settings(BaseSettings):
         Load settings from file with cascading configuration.
 
         Args:
-            config_file: Optional path to configuration file
+            settings_cls: The settings class being built.
+            init_settings: Source of values passed to the constructor.
+            env_settings: Source of values from environment variables.
+            dotenv_settings: Source of values from a dotenv file.
+            file_secret_settings: Source of values from secret files.
 
         Returns:
-            Loaded settings instance
+            The sources to read, in precedence order.
 
         """
         # Define configuration file paths in order of precedence
@@ -96,7 +99,7 @@ class Settings(BaseSettings):
             )
         else:  # Unix-like
             global_config = Path(
-                f"/etc/lambwright.toml"
+                "/etc/lambwright.toml"
             )
 
         if global_config.exists():
@@ -129,7 +132,8 @@ class Settings(BaseSettings):
             config_file_path = config_paths[-1]
             return (TomlConfigSettingsSource(settings_cls, config_file_path.resolve()),)
 
-        # Fallback: return the defaults you were passed in, preserving SettingsConfigDict behavior
+        # Fallback: return the defaults you were passed in, preserving
+        # SettingsConfigDict behavior
         return (
             init_settings,
             env_settings,
