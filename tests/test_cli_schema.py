@@ -34,3 +34,15 @@ def test_schema_memory_is_bounded_integer_or_placeholder_string(runner):
     integer = next(b for b in branches if b["type"] == "integer")
     assert (integer["minimum"], integer["maximum"]) == (128, 10240)
     assert any(b["type"] == "string" for b in branches)
+
+
+def test_schema_describes_vpc_block(runner):
+    """``vpc`` is on a Function; ``VpcSettings`` needs both keys and caps subnets."""
+    schema = json.loads(runner.invoke(cli, ["schema"]).output)
+    assert "vpc" in schema["$defs"]["FunctionConfig"]["properties"]
+    settings = schema["$defs"]["VpcSettings"]
+    assert settings["required"] == ["subnets", "security_groups"]
+    array = next(
+        b for b in settings["properties"]["subnets"]["anyOf"] if b["type"] == "array"
+    )
+    assert array["maxItems"] == 16

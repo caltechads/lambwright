@@ -4,11 +4,12 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from lambwright.models.placeholders import Templated
 from lambwright.models.secrets import SecretsBlock, SecretSpec, _no_secrets
 from lambwright.models.validators import _string_to_list
+from lambwright.models.vpc import VpcOverride, VpcSettings, VpcSpec
 
 
 class FunctionSettings(BaseModel):
@@ -82,6 +83,14 @@ class FunctionOverride(FunctionSettings):
             "a ``${...}`` placeholder for the whole mapping."
         ),
     )
+    #: Keys of the ``vpc:`` block to change for this Environment.
+    vpc: VpcOverride | None = Field(
+        default=None,
+        description=(
+            "Keys of the Function's ``vpc:`` block to change in this Environment. "
+            "Allowed only when the Function has a ``vpc:`` block."
+        ),
+    )
 
 
 class FunctionConfig(FunctionSettings):
@@ -146,6 +155,14 @@ class FunctionConfig(FunctionSettings):
         default_factory=_no_secrets,
         description="The Secrets for this Function alone.",
     )
+    #: The VPC binding; absent means the Function is not in a VPC.
+    vpc: VpcSettings | None = Field(
+        default=None,
+        description=(
+            "Attach the Function to a VPC: ``subnets`` and ``security_groups``. "
+            "Without it the Function has no VPC binding in any Environment."
+        ),
+    )
     #: Per-Environment overrides, keyed by Environment name.
     per_environment_overrides: dict[str, FunctionOverride] = Field(
         default_factory=dict,
@@ -158,6 +175,29 @@ class FunctionConfig(FunctionSettings):
 
     #: Accept a single path as a one-item list.
     _env_files_list = field_validator("env_files", mode="before")(_string_to_list)
+
+    @model_validator(mode="after")
+    def _vpc_override_needs_block(self) -> FunctionConfig:
+        """
+        Refuse an override ``vpc`` on a Function that has no ``vpc:`` block.
+
+        Raises:
+            ValueError: If an override sets ``vpc`` and the Function has none.
+
+        Returns:
+            The unchanged model.
+
+        """
+        if self.vpc is None:
+            for env, override in self.per_environment_overrides.items():
+                if override.vpc is not None:
+                    msg = (
+                        f"per_environment_overrides.{env}.vpc: this Function has "
+                        "no vpc: block; a Function is bound in every Environment "
+                        "or in none"
+                    )
+                    raise ValueError(msg)
+        return self
 
 
 class FunctionSpec(BaseModel):
@@ -185,6 +225,10 @@ class FunctionSpec(BaseModel):
     timeout: int = Field(description="Timeout in seconds.")
     #: Ephemeral storage in MB.
     ephemeral_storage: int = Field(description="Ephemeral storage in MB.")
+    #: The resolved VPC binding; ``None`` when the Function has none.
+    vpc: VpcSpec | None = Field(
+        default=None, description="The resolved VPC binding, or none."
+    )
     #: Hidden from ``repr`` so a stray repr cannot show a resolved Lookup value.
     environment: dict[str, str] = Field(
         repr=False,

@@ -38,3 +38,8 @@ Models
     :members:
     :undoc-members:
     :show-inheritance:
+
+.. automodule:: lambwright.models.vpc
+    :members:
+    :undoc-members:
+    :show-inheritance:
