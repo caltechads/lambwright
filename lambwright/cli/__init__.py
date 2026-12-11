@@ -1,3 +1,6 @@
+# The import order is deliberate: the command group in ``.cli`` must exist before the
+# other modules register their commands on it, and the order sets the help order.
+# ruff: noqa: I001
 from __future__ import annotations
 
 from .cli import *  # noqa: F403

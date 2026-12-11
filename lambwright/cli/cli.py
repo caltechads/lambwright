@@ -137,7 +137,7 @@ def cli(
     ctx.obj["config_file"] = config_file
 
     if config_file:
-        # This will be picked up by the Settings class's settings_customise_sources method
+        # Picked up by ``Settings.settings_customise_sources``
         os.environ["LAMBWRIGHT_CONFIG_FILE"] = config_file
 
     # Load settings
