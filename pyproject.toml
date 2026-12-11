@@ -24,7 +24,7 @@ classifiers = [
 ]
 dependencies = [
   "boto3>=1.43.29",
-  "botocraft>=0.37.2",
+  "botocraft>=0.37.4",
   "pyyaml>=6.0",
   "click >= 8.1.7",
   "rich >= 13.8.1",
