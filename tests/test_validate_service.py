@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from lambwright.exc import StateAccessError
 from lambwright.models.config import Config
 from lambwright.services.env_files import EnvValues

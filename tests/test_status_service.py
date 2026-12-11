@@ -22,10 +22,14 @@ SPEC = FunctionSpec(
 )
 
 
+#: The Alias a ``ReadOnlyGateway`` answers with unless told otherwise.
+DEFAULT_ALIAS = AliasState("3", {"4": 0.1})
+
+
 class ReadOnlyGateway:
     """Answers reads; any other attribute (a write) fails the test."""
 
-    def __init__(self, alias=AliasState("3", {"4": 0.1}), versions=("2", "10", "3")):
+    def __init__(self, alias=DEFAULT_ALIAS, versions=("2", "10", "3")):
         self.alias = alias
         self.versions = list(versions)
 

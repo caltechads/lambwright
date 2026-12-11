@@ -163,7 +163,8 @@ def test_recording_and_terraform_lookups_satisfy_the_protocol() -> None:
     a: Lookups = real
     b: Lookups = RecordingLookups(real)
     reader: LookupReader = b.load(REPL)
-    assert a and reader.redact("x") == "x"
+    assert a
+    assert reader.redact("x") == "x"
 
 
 def test_get_typed_returns_list_and_none():
@@ -232,8 +233,8 @@ SENSITIVE_MAP = {"DB": "p@ss", "PORT": 5432, "N": 7, "ON": True}
     "render",
     [
         lambda t: f"x {t} y",
-        lambda t: repr(t),
-        lambda t: json.dumps(t),
+        repr,
+        json.dumps,
     ],
     ids=["text", "repr", "json"],
 )

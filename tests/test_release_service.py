@@ -140,7 +140,7 @@ def test_missing_shell_blocks_release_before_any_lambda_write():
 
 def test_missing_image_tag_blocks_release():
     gw = FakeGateway()
-    with pytest.raises(PreflightError, match="r/p:1.0.0"):
+    with pytest.raises(PreflightError, match=r"r/p:1\.0\.0"):
         pre_svc(gw, present=False).release(SPEC)
     assert gw.calls == []
 
@@ -233,7 +233,8 @@ def test_resolve_fills_placeholders_and_overrides():
     with pytest.raises(ConfigurationError):  # prod has no TOKEN in the Env file
         resolve(cfg, "prod", "1.2.3")
     (p,) = resolve(cfg, "prod", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}))
-    assert p.memory == 512 and t.memory == 256
+    assert p.memory == 512
+    assert t.memory == 256
     with pytest.raises(ConfigurationError):
         resolve(cfg, "test", "1.2.3", env=EnvValues({"TOKEN": "s"}, {}), only=["nope"])
 
@@ -260,7 +261,7 @@ class _Ordered(FakeGateway):
 
 def _ordered_service(*, with_preflight):
     from lambwright.services.secret_pinner import SecretPinner
-    from tests.fakes import FakeParameterGateway, configured
+    from tests.fakes import FakeParameterGateway
 
     events: list[str] = []
 

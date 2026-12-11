@@ -11,7 +11,6 @@ from lambwright.cli.cli import cli
 from lambwright.services.gateway import LiveConfiguration
 from tests.fakes import FakeStateGateway, configured
 
-
 BASE = LiveConfiguration(
     version="$LATEST",
     image_uri="reg/app:1.0.0",

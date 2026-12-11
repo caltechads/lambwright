@@ -6,11 +6,10 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
-import subprocess
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
-from lambwright.cli.cli import cli, ADS_PROD_AWS_PROFILE
+from lambwright.cli.cli import ADS_PROD_AWS_PROFILE, cli
 
 
 class TestCLIVersion:
@@ -121,6 +120,7 @@ class TestCLIErrorHandling:
         assert result.exit_code != 0
         assert "No such command" in result.output
 
+
 class TestCLIUpdate:
     """Test update-related CLI commands."""
 
@@ -140,7 +140,9 @@ class TestCLIUpdate:
         with (
             patch("lambwright.cli.cli.Settings", return_value=settings),
             patch("lambwright.cli.cli.get_latest_version", return_value=distro),
-            patch("lambwright.cli.cli.build_aws_session", return_value=session) as build_session,
+            patch(
+                "lambwright.cli.cli.build_aws_session", return_value=session
+            ) as build_session,
             patch("lambwright.cli.cli.subprocess.run") as run_mock,
             patch("lambwright.cli.cli.tempfile.TemporaryDirectory") as tempdir,
             patch("lambwright.__version__", "0.1.0"),

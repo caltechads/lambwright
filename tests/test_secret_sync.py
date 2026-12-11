@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+from pathlib import Path
 
 import boto3
 import pytest
@@ -22,7 +23,7 @@ from lambwright.services.gateway import (
 from lambwright.services.secret_service import SecretService
 from tests.fakes import FakeParameterGateway
 from tests.test_cli_secrets import KMS, everything, write
-from tests.test_cli_secrets import errors as errors
+from tests.test_cli_secrets import errors as errors  # noqa: PLC0414
 from tests.test_release_service import FakeGateway
 
 OLD = "old-sentinel-value"
@@ -39,7 +40,7 @@ def versions() -> FakeParameterGateway:
 
 
 def mode(path) -> int:
-    return stat.S_IMODE(os.stat(path).st_mode)
+    return stat.S_IMODE(Path(path).stat().st_mode)
 
 
 # --- service ---------------------------------------------------------------

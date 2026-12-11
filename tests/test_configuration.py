@@ -5,7 +5,6 @@ Tests the new OpenAI and summary generation configuration fields,
 validation logic, and TOML file loading.
 """
 
-from pathlib import Path
 from types import NoneType
 from unittest.mock import patch
 
@@ -93,14 +92,15 @@ class TestConfiguration:
                 "lambwright.settings.Settings.__init__",
                 side_effect=Exception("Config error"),
             ),
+            pytest.raises(Exception, match="Config error"),
         ):
-            with pytest.raises(Exception, match="Config error"):
-                Settings()
+            Settings()
 
     def test_settings_field_descriptions(self):
         """Test that settings fields have proper descriptions."""
-        assert Settings.model_fields["default_output_format"].description == "Default output format"
-        assert Settings.model_fields["enable_colors"].description == "Enable colored output"
+        fields = Settings.model_fields
+        assert fields["default_output_format"].description == "Default output format"
+        assert fields["enable_colors"].description == "Enable colored output"
         assert Settings.model_fields["quiet_mode"].description == "Enable quiet mode"
         assert Settings.model_fields["log_level"].description == "Logging level"
         assert Settings.model_fields["log_file"].description == "Log file path"
@@ -154,7 +154,8 @@ class TestConfiguration:
         """
         Test settings loading from environment variables.
 
-        This test is a placeholder for future settings that are loaded from environment variables that have no default.
+        This test is a placeholder for future settings that are loaded from
+        environment variables that have no default.
         """
         with (
             patch.dict(
@@ -172,7 +173,6 @@ class TestConfiguration:
 
             # Test any settings here that MUST be provided
 
-
     def test_settings_environment_variable_override(self):
         """Test that environment variables override defaults."""
         with (
@@ -180,7 +180,6 @@ class TestConfiguration:
                 "os.environ",
                 {
                     "LAMBWRIGHT_DEFAULT_OUTPUT_FORMAT": "json",
-
                 },
             ),
             patch(
@@ -243,7 +242,6 @@ class TestConfiguration:
 
     def test_settings_field_defaults(self):
         """Test that settings fields have correct defaults."""
-
         with patch(
             "lambwright.settings.Settings.model_config",
             {"extra": "ignore", "env_prefix": "LAMBWRIGHT_"},

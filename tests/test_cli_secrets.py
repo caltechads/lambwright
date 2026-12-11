@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import re
+from typing import ClassVar
 
 import pytest
 import yaml
@@ -251,7 +252,7 @@ def test_project_secret_is_labelled_with_every_function(
 class RecordingLambda(FakeGateway):
     """Lambda fake that keeps every Function's configured environment."""
 
-    instances: list[RecordingLambda] = []
+    instances: ClassVar[list[RecordingLambda]] = []
 
     def __init__(self, profile=None, region=None):
         super().__init__()

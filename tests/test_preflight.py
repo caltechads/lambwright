@@ -7,8 +7,8 @@ import pytest
 from botocore.exceptions import ClientError
 from botocore.stub import Stubber
 
-from lambwright.models.config import FunctionSpec
 from lambwright.exc import ConfigurationError
+from lambwright.models.config import FunctionSpec
 from lambwright.services.gateway import (
     BotocraftEcrGateway,
     BotocraftGateway,

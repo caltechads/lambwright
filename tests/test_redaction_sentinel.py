@@ -302,7 +302,10 @@ def test_non_sensitive_release_prints_progress_and_exits_zero(
     FakeGateway.exists = True
     result, _, _ = _invoke(
         runner, tmp_path, monkeypatch, consoles,
-        place="environment", args=["release", "test"], gateway=FakeGateway, ecr=TagOkEcr,
+        place="environment",
+        args=["release", "test"],
+        gateway=FakeGateway,
+        ecr=TagOkEcr,
     )  # fmt: skip
     assert result.exit_code == 0
     assert "update code -> reg/app:1.0.0" in consoles[0].getvalue()
@@ -316,7 +319,10 @@ def test_placeholder_in_a_typed_field_loads_and_fails_at_resolve_without_leaking
 ):
     result, _, _ = _invoke(
         runner, tmp_path, monkeypatch, consoles,
-        place="load-config-rejects-placeholder", args=argv, gateway=FakeGateway, ecr=TagOkEcr,
+        place="load-config-rejects-placeholder",
+        args=argv,
+        gateway=FakeGateway,
+        ecr=TagOkEcr,
     )  # fmt: skip
     assert result.exit_code != 0
     shown = consoles[1].getvalue() + result.output
@@ -423,7 +429,7 @@ def test_exploding_gateway_is_masked_in_read_commands(
 def test_exploding_gateway_control_shows_value_when_not_sensitive(
     runner, tmp_path, monkeypatch, consoles, command
 ):
-    result, seen, _ = _invoke(
+    result, _, _ = _invoke(
         runner, tmp_path, monkeypatch, consoles,
         place="image", args=READ_COMMANDS[command], gateway=ExplodingEverything,
         ecr=TagOkEcr, sensitive=False,

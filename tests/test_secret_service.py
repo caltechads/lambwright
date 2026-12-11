@@ -149,7 +149,7 @@ def test_write_failure_reports_written_paths_without_values():
     text = str(err.value)
     assert "/app/a" in text
     assert "/app/b" in text
-    assert "/app/c" not in text.split("failed")[0]
+    assert "/app/c" not in text.split("failed", maxsplit=1)[0]
     assert "v-a" not in text
     assert not isinstance(err.value, ConfigurationError)
 

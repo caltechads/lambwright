@@ -1,6 +1,7 @@
 """
 Settings management for lambwright.
 """
+
 from __future__ import annotations
 
 import os
@@ -108,17 +109,13 @@ class Settings(BaseSettings):
                 / "lambwright.toml"
             )
         else:  # Unix-like
-            global_config = Path(
-                "/etc/lambwright.toml"
-            )
+            global_config = Path("/etc/lambwright.toml")
 
         if global_config.exists():
             config_paths.append(global_config)
 
         # User home configuration
-        user_config = (
-            Path.home() / ".lambwright.toml"
-        )
+        user_config = Path.home() / ".lambwright.toml"
         if user_config.exists():
             config_paths.append(user_config)
 
@@ -127,9 +124,7 @@ class Settings(BaseSettings):
         if local_config.exists():
             config_paths.append(local_config)
 
-        config_file = os.environ.get(
-            "LAMBWRIGHT_CONFIG_FILE"
-        )
+        config_file = os.environ.get("LAMBWRIGHT_CONFIG_FILE")
         # Explicit configuration file (highest precedence)
         if config_file:
             explicit_config = Path(config_file)
@@ -170,9 +165,7 @@ class Settings(BaseSettings):
                 / "config.toml"
             )
         else:  # Unix-like
-            global_config = Path(
-                "/etc/lambwright/config.toml"
-            )
+            global_config = Path("/etc/lambwright/config.toml")
 
         if global_config.exists():
             paths.append(global_config)

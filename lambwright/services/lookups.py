@@ -473,8 +473,7 @@ class StateReadMessage:
                     "(terraform.profile is not set)"
                 ),
                 (
-                    f"add [profile {profile}] to ~/.aws/config "
-                    "or fix terraform.profile"
+                    f"add [profile {profile}] to ~/.aws/config or fix terraform.profile"
                     if profile
                     else "unset AWS_PROFILE or set terraform.profile"
                 ),

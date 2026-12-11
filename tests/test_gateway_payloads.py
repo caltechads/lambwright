@@ -1,4 +1,5 @@
-"""The exact AWS arguments BotocraftGateway sends, via botocore's Stubber.
+"""
+The exact AWS arguments BotocraftGateway sends, via botocore's Stubber.
 
 The Stubber validates every request against botocore's service model, so a parameter the
 API would reject (unknown names, wrong types, out-of-range values) fails here.
@@ -153,7 +154,8 @@ def test_vpc_wait_ceiling_comes_from_the_constructor_argument(monkeypatch):
         )
 
     monkeypatch.setattr("boto3.Session", offline)
-    assert BotocraftGateway("p", "us-west-2", vpc_wait_attempts=7)._vpc_wait_attempts == 7
+    gw = BotocraftGateway("p", "us-west-2", vpc_wait_attempts=7)
+    assert gw._vpc_wait_attempts == 7
     assert BotocraftGateway("p", "us-west-2")._vpc_wait_attempts is None
 
 
@@ -186,7 +188,9 @@ def _share_clients(gw):
     session = gw._fns.session
     clients = {}
     real_client = session.client
-    session.client = lambda name, **kw: clients.setdefault(name, real_client(name, **kw))
+    session.client = lambda name, **kw: clients.setdefault(
+        name, real_client(name, **kw)
+    )
     gw._fns = gw._fns.using(session)
 
 
@@ -213,7 +217,7 @@ def test_failed_wait_reports_the_reason_code(gw):
             LastUpdateStatusReason="x",
         )
         with pytest.raises(
-            ReleaseError, match="^p-h-test: vpc update failed: InvalidSubnet: x$"
+            ReleaseError, match=r"^p-h-test: vpc update failed: InvalidSubnet: x$"
         ):
             gw.wait_updated("p-h-test", vpc_change=True)
         stub.assert_no_pending_responses()

@@ -101,8 +101,7 @@ KMS = "arn:aws:kms:us-west-2:1:key/k"
 
 
 def with_secrets(**extra):
-    cfg = make(terraform=False, **extra)
-    return cfg
+    return make(terraform=False, **extra)
 
 
 def test_resolve_injects_each_secret_under_its_last_path_part():

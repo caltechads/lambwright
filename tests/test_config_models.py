@@ -311,10 +311,11 @@ TF_SECRET = "SUPER-TAIL"
 
 
 def _refused(path, **extra):
+    extra_cfg = dict(extra)
+    base = {**BASE, **extra_cfg.pop("_base", {})}
+    cfg = configured({**base, **extra_cfg})
     with pytest.raises(ValidationError) as exc:
-        extra_cfg = dict(extra)
-        base = {**BASE, **extra_cfg.pop("_base", {})}
-        Config.model_validate(configured({**base, **extra_cfg}))
+        Config.model_validate(cfg)
     text = str(exc.value)
     assert path in text
     assert REASON in text
@@ -327,7 +328,8 @@ def test_terraform_placeholder_in_project_is_refused():
         Config.model_validate(
             configured({**BASE, "project": "p-${terraform.x}-" + TF_SECRET})
         )
-    assert "project" in str(exc.value) and REASON in str(exc.value)
+    assert "project" in str(exc.value)
+    assert REASON in str(exc.value)
     assert TF_SECRET not in str(exc.value)
 
 
@@ -380,7 +382,7 @@ def test_function_secret_name_with_placeholder_is_refused():
 
 def test_mapping_keys_with_placeholders_are_refused():
     _refused("environment", functions={"hello": {"environment": {"A_${env.X}": "v"}}})
-    with pytest.raises(ValidationError, match="terraform.lookups"):
+    with pytest.raises(ValidationError, match=r"terraform\.lookups"):
         make(terraform={"statefile": "s3://b/k", "lookups": {"a_${env.X}": "o"}})
     _refused("environments", environments={"${env.X}": {"profile": "y"}})
     _refused("functions", functions={"${env.X}": {}})

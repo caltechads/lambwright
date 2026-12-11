@@ -48,7 +48,7 @@ def test_function_replaced_only_inside_a_function():
 
 def test_function_at_top_level_errors():
     cfg = _config(image="reg/app:${lambwright.function}")
-    with pytest.raises(ConfigurationError, match="lambwright.function"):
+    with pytest.raises(ConfigurationError, match=r"lambwright\.function"):
         resolve(cfg, "dev", "1")
 
 

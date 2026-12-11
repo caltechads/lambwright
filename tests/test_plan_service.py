@@ -248,8 +248,10 @@ def test_unreadable_live_image_is_reported_not_silently_skipped():
     result = service(ReadOnlyGateway(live(image_uri=None))).plan([SPEC])
     assert result.changes == []
     assert result.notes == [
-        "p-h-test image: not compared (live image not readable via botocraft); "
-        "will release r/p:1.0.0"
+        (
+            "p-h-test image: not compared (live image not readable via botocraft); "
+            "will release r/p:1.0.0"
+        )
     ]
 
 

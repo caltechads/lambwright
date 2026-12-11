@@ -224,7 +224,7 @@ def test_version_placeholders_are_replaced_in_function_key():
 
 def test_env_placeholder_in_key_is_rejected():
     cfg = make({"default_kms_key_arn": "${env.K}", "A": "${env.A}"})
-    with pytest.raises(ConfigurationError, match="env.K"):
+    with pytest.raises(ConfigurationError, match=r"env\.K"):
         declared(cfg)
 
 
