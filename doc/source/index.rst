@@ -64,6 +64,29 @@ lambwright provides the following key features:
     - **Highlight 2**: Describe a part of feature 2
 
 
+What lambwright owns
+--------------------
+
+.. important::
+
+   Whatever lambwright manages, lambwright owns, in the same way that Terraform owns
+   what it manages. The project file is the one place to change it.
+
+If you change a Function in the AWS Console, with the AWS CLI, or with any other tool,
+and the setting is one that lambwright manages, that change lives only until the next
+Release. The Release will publish the Version that ``lambwright.yml`` describes, and your
+change will be gone. It is not a bug, and lambwright cannot tell a deliberate change from
+an accidental one.
+
+Please make the same change in ``lambwright.yml`` yourself, then Release. The Plan
+(``lambwright plan``) shows how the live Function differs from the file, so run it before
+you Release if you suspect someone has changed something by hand.
+
+If you need a quick fix in an emergency, make it, and then put it in the file straight
+afterwards. A change that exists only in AWS is a change the next person cannot see.
+
+See :doc:`/overview/ownership` for what lambwright owns and what Terraform owns.
+
 Getting Started
 ---------------
 

@@ -17,7 +17,7 @@ The placeholder Function and its `live` **Alias** that Terraform creates so that
 _Avoid_: Stub, skeleton
 
 **Version**:
-An immutable Lambda snapshot of a Function: one Image (the tag as Lambda resolved it when the Version was published) plus its complete configuration (command, memory, timeout, ephemeral storage, environment).
+An immutable Lambda snapshot of a Function: one Image (the tag as Lambda resolved it when the Version was published) plus its complete configuration (command, memory, timeout, ephemeral storage, environment, VPC binding).
 _Avoid_: Revision, build, deployment
 
 **Alias**:
@@ -26,6 +26,10 @@ _Avoid_: Endpoint, stage
 
 **Live**:
 The Alias that **Triggers** and callers use. Nothing targets `$LATEST` or a bare Version.
+
+**VPC binding**:
+The subnets and security groups a **Function** runs in, declared by a Function's optional `vpc:` block and part of each **Version**. A Function with no `vpc:` block has no VPC binding and runs outside a VPC, so deleting the block unbinds the Function on the next **Release**. The file is the whole truth: a binding made by hand in AWS is removed by the next Release unless the file declares it. A Function is bound in every **Environment** or in none, so test and prod stay alike; an Environment may override the subnet and security group IDs but not whether the Function is bound. Values are normally typed placeholders (`${terraform.subnets}`), which differ per Environment because each has its own **Statefile**; hardcoded IDs that differ per Environment are overridden by the user.
+_Avoid_: Network config, VPC config (that is the AWS API's name for it)
 
 **Environment**:
 A deployment target such as `test` or `prod`; also the Terraform workspace and part of the Function name. Environments may be separate AWS accounts or share one.

@@ -1,0 +1,232 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Optional VPC Binding Implementation Plan</title>
+<style>
+:root{--fg:#1d2330;--mut:#5b6577;--bg:#fbfbfd;--card:#fff;--line:#e2e5ee;--acc:#2f5bea;--code:#f3f4f9}
+@media(prefers-color-scheme:dark){:root{--fg:#e6e9f2;--mut:#9aa3b5;--bg:#12151c;--card:#181c25;--line:#2a3040;--acc:#7c9cff;--code:#1e2330}}
+body{margin:0;font:16px/1.55 system-ui,sans-serif;color:var(--fg);background:var(--bg);display:flex}
+nav{position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto;width:270px;flex:none;padding:20px 14px;border-right:1px solid var(--line);font-size:14px}
+nav a{display:block;color:var(--mut);text-decoration:none;padding:4px 6px;border-radius:6px}
+nav a:hover{background:var(--code);color:var(--fg)}
+main{max-width:900px;padding:32px 40px 80px}
+h1{font-size:28px} h2{margin-top:2em;border-bottom:1px solid var(--line);padding-bottom:.2em}
+h3{margin-top:2.4em;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em}
+pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto} pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid var(--line);color:var(--mut)}
+li.step{list-style:none;margin-left:-1.2em} li.step input{margin-right:.5em}
+hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+@media(max-width:900px){nav{display:none}main{padding:20px}}
+</style></head><body><nav><strong>Tasks</strong><a href="#task-1-branch-commit-the-accepted-adr-raise-the-botocraft-floor">Task 1: Branch, commit the accepted ADR, raise the botocraft floor</a><a href="#task-2-the-vpc-models-and-their-place-in-functionconfig-functionoverride-functionspec">Task 2: The VPC models and their place in <code>FunctionConfig</code>, <code>FunctionOverride</code>, <code>FunctionSpec</code></a><a href="#task-3-resolve-vpc-per-environment-keep-error-paths-build-functionspecvpc">Task 3: Resolve <code>vpc</code> per Environment, keep error paths, build <code>FunctionSpec.vpc</code></a><a href="#task-4-the-gateway-reads-sends-and-waits-for-a-binding">Task 4: The gateway reads, sends and waits for a binding</a><a href="#task-5-release-decides-and-reports-the-binding">Task 5: Release decides and reports the binding</a><a href="#task-6-plan-shows-the-binding-change">Task 6: Plan shows the binding change</a><a href="#task-7-documentation-and-changelog">Task 7: Documentation and changelog</a><a href="#task-8-check-it-against-real-aws">Task 8: Check it against real AWS</a><a href="#task-9-the-gauntlet-and-the-quality-gates">Task 9: The Gauntlet and the quality gates</a></nav><main><h1 id="optional-vpc-binding-implementation-plan">Optional VPC Binding Implementation Plan</h1>
+<blockquote>
+<p><strong>For agentic workers:</strong> REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (<code>- [ ]</code>) syntax for tracking.</p>
+</blockquote>
+<p><strong>Goal:</strong> A Function can declare an optional <code>vpc:</code> block (subnets and security groups) in <code>lambwright.yml</code>; Release binds, rebinds or unbinds it, and Plan shows the change.</p>
+<p><strong>Architecture:</strong> A new <code>lambwright/models/vpc.py</code> holds the bare models (<code>VpcSettings</code> in the Function, <code>VpcOverride</code> in an override, <code>VpcSpec</code> in the resolved <code>FunctionSpec</code>). The existing resolver fills, merges and validates the block like any other setting, with two additions: null keys of an override's <code>vpc</code> are dropped before the merge, and errors in <code>vpc</code> keep their field path. A stateless <code>VpcBindingClassifier</code> in <code>lambwright/services/vpc_binding.py</code> is the one comparison of the file with the live binding; <code>ReleaseService</code> uses it to decide whether to send <code>VpcConfig</code> (always when the file has a block, empty lists when it has none and live is bound), and <code>PlanService</code> uses it to list the field changes. <code>BotocraftGateway</code> only builds the payload, reads the live binding and waits longer after a binding update.</p>
+<p><strong>Tech Stack:</strong> Python 3.11+, pydantic v2 (<code>Templated</code> from <code>lambwright.models.placeholders</code>), botocraft 0.37.4, botocore's <code>Stubber</code>, pytest.</p>
+<p><strong>Spec:</strong> <code>doc/source/adr/0009-optional-vpc-binding-owned-by-lambwright.rst</code> (accepted). Read also <code>doc/source/adr/0002-terraform-owns-function-existence-only.rst</code> (ownership) and <code>doc/source/adr/0008-typed-placeholders-and-online-validation.rst</code> (<code>Templated</code>, the resolver).</p>
+<h2 id="where-the-adr-leaves-a-choice">Where the ADR leaves a choice</h2>
+<ul>
+<li>The shared comparison is <code>VpcBindingClassifier</code> (<code>field_changes</code>, and <code>classify</code> built on it) in <code>lambwright.services.vpc_binding</code>. The ADR's first draft put it on <code>VpcSpec</code>; a bare model may not import <code>LiveConfiguration</code>, so the ADR was reworded to match.</li>
+<li>The ADR says a failed binding's error "also names the Function and <code>vpc</code>" without saying where. The plan puts that wrapping in <code>BotocraftGateway</code>, the only place that sees botocore errors, and raises <code>ReleaseError</code>.</li>
+</ul>
+<h2 id="global-constraints">Global Constraints</h2>
+<ul>
+<li>Tools: <code>.venv/bin/python</code>, <code>.venv/bin/pytest</code>, <code>.venv/bin/ruff</code>, <code>.venv/bin/mypy</code>. Packages are added with <code>uv add</code>. After edits: ruff and mypy on touched files, then <code>make napoleon-gate</code> (judge by symbol; the baseline holds absolute paths), then <code>graphify update .</code>. The suite and mypy must be green at every commit.</li>
+<li>Layout (AGENTS.md): every pydantic model and <code>@dataclass</code> that is a bare data model lives in <code>lambwright/models/</code>, in a file named for what it models; logic in cohesive <code>lambwright/services/</code> classes (methods at most 60 lines); CLI display only in <code>lambwright/cli/</code>; only <code>services/gateway.py</code> touches boto or botocraft; settings only in <code>lambwright/settings.py::Settings</code>. Docstring contract and Napoleon <code>#:</code> comments apply. <code>tests/test_model_docs.py</code> needs a <code>description</code> on every model field.</li>
+<li>AWS work uses botocraft only. If botocraft lacks something, stop and ask; the ADR found nothing missing in 0.37.4.</li>
+<li><code>botocraft&gt;=0.37.4</code> (0.37.2 breaks on a VPC update; 0.37.3 breaks on a qualified <code>get</code>).</li>
+<li>The <code>vpc:</code> block has exactly two required keys: <code>subnets</code> (1 to 16 items) and <code>security_groups</code> (1 to 5 items). Each is <code>Templated[list[str]]</code>; an item is a non-empty string, and no ID repeats. Any other key is an error (<code>extra="forbid"</code>). The format of an ID and whether it exists are not checked. <code>Ipv6AllowedForDualStack</code> is not exposed.</li>
+<li>A Function with no <code>vpc:</code> block has no binding. A Function is bound in every Environment or in none: an override <code>vpc</code> on a Function with no block is refused at load.</li>
+<li>Payloads: bound is <code>VpcConfig={"SubnetIds": [...], "SecurityGroupIds": [...]}</code>; unbound is the same with two empty lists; a Function that was never bound never receives <code>VpcConfig</code>.</li>
+<li>Release prints <code>binding vpc</code>, <code>rebinding vpc</code> or <code>unbinding vpc</code> as <code>&lt;function_name&gt;: &lt;word&gt; vpc</code> when the binding changes, and nothing for an unchanged resend.</li>
+<li>No resolved value in any error: messages name field paths, placeholders and key names. Subnet and security group IDs are not secrets but go through the same masking as every other value.</li>
+<li>No version string or release date changes; the changelog heading stays <code>0.2.0 (YYYY-MM-DD)</code>.</li>
+<li>Do not stage the user's unrelated uncommitted edits (<code>lambwright/cli/cli.py</code>, <code>lambwright/cli/utils.py</code>, the <code>CPY001</code> line of <code>pyproject.toml</code>). Stage by explicit path, and use <code>git add -p</code> for <code>pyproject.toml</code>.</li>
+</ul>
+<h2 id="review-focus">Review Focus</h2>
+<ul>
+<li>A literal <code>vpc:</code> with a list that is empty, over its limit (17 subnets, 6 groups), has an empty-string item or repeats an ID fails at load naming <code>functions.&lt;name&gt;.vpc.&lt;key&gt;</code>. Task 2.</li>
+<li>An override <code>vpc: {}</code>, or one whose key fills to null from <code>${terraform.X}</code>, changes nothing; the same null in the Function's own block is an error that names the placeholder. Task 3.</li>
+<li>The same IDs in another order are no change in Plan, and an identical binding is silent in Release but is still sent. Tasks 5 and 6.</li>
+<li>A Function that was never bound, with no <code>vpc:</code> block, never has <code>VpcConfig</code> in any request. Tasks 4 and 5.</li>
+<li>A failure of the binding update (at the call or in the wait) stops Release before <code>publish_version</code> and names the Function and <code>vpc</code>. Tasks 4 and 5.</li>
+<li>An error in the base <code>vpc</code> block is reported under <code>functions.&lt;name&gt;.vpc</code>, not under the override, even when the override also sets <code>vpc</code> keys. Task 3.</li>
+</ul>
+<hr />
+<h3 id="task-1-branch-commit-the-accepted-adr-raise-the-botocraft-floor">Task 1: Branch, commit the accepted ADR, raise the botocraft floor</h3>
+<p><strong>Files:</strong>
+- Modify: <code>pyproject.toml</code>, <code>uv.lock</code></p>
+<p><strong>Interfaces:</strong>
+- Produces: a branch <code>feature/vpc-binding</code> with the accepted ADR committed and botocraft 0.37.4 as the floor.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Branch.</strong> <code>git switch -c feature/vpc-binding</code> from <code>master</code>. ADR 0009 already says "Status: accepted."</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Raise the floor.</strong> <code>uv add "botocraft&gt;=0.37.4"</code>. Check <code>git diff pyproject.toml uv.lock</code>: only the botocraft line (and its lock entries) may change.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Run <code>.venv/bin/pytest -q</code>.</strong> Expected: PASS, same count as before.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Commit the feature's docs and the floor.</strong> <code>git add CONTEXT.md doc/source/index.rst doc/source/adr/0009-optional-vpc-binding-owned-by-lambwright.rst docs/superpowers/plans/2026-12-11-optional-vpc-binding.md uv.lock</code>, then <code>git add -p pyproject.toml</code> (stage only the botocraft hunk), then <code>git commit -m "DOCS: accept ADR 0009 (optional VPC binding); require botocraft 0.37.4"</code>.</li>
+</ul>
+<h3 id="task-2-the-vpc-models-and-their-place-in-functionconfig-functionoverride-functionspec">Task 2: The VPC models and their place in <code>FunctionConfig</code>, <code>FunctionOverride</code>, <code>FunctionSpec</code></h3>
+<p><strong>Files:</strong>
+- Create: <code>lambwright/models/vpc.py</code>, <code>tests/test_vpc_models.py</code>
+- Modify: <code>lambwright/models/functions.py</code>, <code>doc/source/api/models.rst</code> (<code>lambwright/models/__init__.py</code> is empty and <code>config.py</code> re-exports only the older models, so neither changes)
+- Test: <code>tests/test_vpc_models.py</code>, <code>tests/test_cli_schema.py</code> (extend)</p>
+<p><strong>Interfaces:</strong>
+- Produces in <code>lambwright.models.vpc</code>:
+  - <code>VpcSettings(subnets: Templated[list[str]], security_groups: Templated[list[str]])</code>, both required, <code>extra="forbid"</code>, <code>hide_input_in_errors=True</code>.
+  - <code>VpcOverride</code>: the same two fields, each <code>... | None = None</code>.
+  - <code>VpcSpec(subnets: list[str], security_groups: list[str])</code>: the resolved block.
+  - <code>VpcBindingChange</code> (frozen dataclass): <code>kind: Literal["", "binding", "rebinding", "unbinding"]</code>, <code>send: bool</code>.
+- Produces on <code>functions.py</code>: <code>FunctionConfig.vpc: VpcSettings | None = None</code>; <code>FunctionOverride.vpc: VpcOverride | None = None</code>; <code>FunctionSpec.vpc: VpcSpec | None = None</code>; a <code>model_validator(mode="after")</code> on <code>FunctionConfig</code> that refuses an override <code>vpc</code> when <code>self.vpc is None</code>.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Write the failing tests in <code>tests/test_vpc_models.py</code>.</strong> Build <code>FunctionConfig</code> with <code>handler="a.b.c"</code> and a <code>vpc</code> dict. Assertions:</li>
+<li>a valid block round-trips: <code>FunctionConfig(handler=..., vpc={"subnets": ["subnet-1"], "security_groups": ["sg-1"]}).vpc.subnets == ["subnet-1"]</code>;</li>
+<li>a placeholder string is accepted for each key: <code>{"subnets": "${terraform.subnets}", "security_groups": ["sg-1"]}</code>;</li>
+<li><code>vpc=None</code> and no <code>vpc</code> are both "no block";</li>
+<li>each of these raises <code>ValidationError</code> whose <code>errors()</code> locations start <code>("vpc", ...)</code>: missing <code>security_groups</code>; <code>subnets=[]</code>; 17 subnets; 6 security groups; an <code>""</code> item; a repeated ID; an unknown key <code>ipv6</code>;</li>
+<li>with <code>context={"resolved": True}</code>, <code>{"subnets": "${terraform.subnets}", ...}</code> fails (placeholder text no longer accepted);</li>
+<li><code>FunctionConfig(handler=..., per_environment_overrides={"prod": {"vpc": {"subnets": ["subnet-2"]}}})</code> raises <code>ValidationError</code> whose text names <code>per_environment_overrides.prod.vpc</code> and says a Function is bound in every Environment or none, and does not contain <code>subnet-2</code>; with a <code>vpc</code> block present the same override is accepted, and so is <code>{"vpc": {}}</code> (accepted, no-op);</li>
+<li><code>VpcBindingChange("binding", True)</code> is frozen (assignment raises).
+  In <code>tests/test_cli_schema.py</code> add <code>test_schema_describes_vpc_block</code>: <code>schema["$defs"]["FunctionConfig"]["properties"]["vpc"]</code> exists, and <code>schema["$defs"]["VpcSettings"]["required"] == ["subnets", "security_groups"]</code>, and the <code>subnets</code> <code>anyOf</code> has an <code>array</code> branch with <code>maxItems == 16</code>.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Run <code>.venv/bin/pytest tests/test_vpc_models.py tests/test_cli_schema.py -q</code>.</strong> Expected: FAIL (ImportError on <code>lambwright.models.vpc</code>).</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Implement <code>lambwright/models/vpc.py</code>.</strong> Each list is <code>Templated[Annotated[list[Annotated[str, Field(min_length=1)]], Field(min_length=1, max_length=N), AfterValidator(_unique)]]</code> with <code>N</code> 16 for <code>subnets</code> and 5 for <code>security_groups</code> (bounds inside the literal branch, never on the union). <code>_unique(items: list[str]) -&gt; list[str]</code> raises <code>ValueError("must not repeat an ID")</code>, a message that never contains an item. Every field has a <code>description</code>. <code>VpcBindingChange</code> is a <code>@dataclass(frozen=True)</code> with <code>#:</code> comments.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Wire it into <code>functions.py</code>.</strong> Add the three <code>vpc</code> fields (with <code>description</code>) and the validator <code>_vpc_override_needs_block</code> on <code>FunctionConfig</code>; its message is <code>per_environment_overrides.&lt;env&gt;.vpc: this Function has no vpc: block; a Function is bound in every Environment or in none</code>. Keep <code>FunctionOverride</code>'s <code>model_config</code>. Add <code>lambwright.models.vpc</code> to <code>doc/source/api/models.rst</code>.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Run <code>.venv/bin/pytest tests/test_vpc_models.py tests/test_cli_schema.py tests/test_model_layout.py tests/test_model_docs.py -q</code> (the last two guard the model layout and the field descriptions).</strong> Expected: PASS.</li>
+<li class="step"><input type="checkbox"> <strong>Step 6: Run <code>.venv/bin/pytest -q</code>, <code>.venv/bin/mypy lambwright</code>, <code>.venv/bin/ruff check lambwright/models tests</code>.</strong> Expected: PASS and no new findings.</li>
+<li class="step"><input type="checkbox"> <strong>Step 7: Commit</strong> <code>FEAT: vpc: block models for a Function, an override and a resolved spec</code>.</li>
+</ul>
+<h3 id="task-3-resolve-vpc-per-environment-keep-error-paths-build-functionspecvpc">Task 3: Resolve <code>vpc</code> per Environment, keep error paths, build <code>FunctionSpec.vpc</code></h3>
+<p><strong>Files:</strong>
+- Modify: <code>lambwright/services/function_settings.py</code>, <code>lambwright/services/resolve_errors.py</code>, <code>lambwright/services/config_loader.py</code>
+- Test: <code>tests/test_vpc_resolve.py</code> (new), <code>tests/test_resolve_errors.py</code> (extend if it fits better)</p>
+<p><strong>Interfaces:</strong>
+- Consumes: Task 2 models; <code>FunctionSettingsResolver.resolve(name, values) -&gt; dict[str, Any]</code> (now includes <code>"vpc": dict | None</code>), <code>ResolveErrorReport</code>.
+- Produces: <code>resolve(...)</code> returns <code>FunctionSpec</code> whose <code>vpc</code> is <code>VpcSpec(subnets=..., security_groups=...)</code> or <code>None</code>; <code>FunctionSettingsResolver</code> drops null keys of a filled override's <code>vpc</code> before <code>merge_settings</code>; <code>ResolveErrorReport._path</code> reports a <code>vpc.&lt;key&gt;</code> error under the override only when the override supplied that key.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Write the failing tests in <code>tests/test_vpc_resolve.py</code>.</strong> Use <code>tests/fakes.py::configured</code> and the <code>resolve(config, "test", "1.0.0", ...)</code> entry point as in <code>tests/test_config_resolve.py</code>, with a statefile fake (<code>FakeStateGateway</code>) and a <code>terraform:</code> block that declares <code>subnets</code> and <code>security_groups</code> lookups. Cases:</li>
+<li>literal block gives <code>spec.vpc == VpcSpec(subnets=[...], security_groups=[...])</code>; no block gives <code>spec.vpc is None</code>;</li>
+<li><code>${terraform.subnets}</code> and <code>${terraform.security_groups}</code> (lists in the state) fill the lists;</li>
+<li>an override with <code>vpc: {subnets: [subnet-9]}</code> replaces only <code>subnets</code>, keeping the base <code>security_groups</code>;</li>
+<li>an override <code>vpc: {}</code> and an override whose key is <code>${terraform.nothing}</code> (null output) both leave the base block unchanged;</li>
+<li>a base <code>vpc.subnets: ${terraform.nothing}</code> (null) raises <code>ConfigurationError</code> whose text contains <code>functions.hello.vpc.subnets</code> and <code>${terraform.nothing}</code>;</li>
+<li>a literal <code>subnets: []</code> in a block is refused at <code>Config</code> load (Task 2), but a <code>${terraform.subnets}</code> that is <code>[]</code> raises <code>ConfigurationError</code> naming <code>functions.hello.vpc.subnets: at least 1 items, from ${terraform.subnets}</code> (the wording <code>ResolveErrorReport</code> already gives a <code>too_short</code> error);</li>
+<li>with an override that supplies <code>security_groups</code> only, a base <code>subnets</code> error is reported at <code>functions.hello.vpc.subnets</code>, and an override <code>subnets</code> error at <code>functions.hello.per_environment_overrides.test.vpc.subnets</code>;</li>
+<li>no error text contains a subnet ID.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Run <code>.venv/bin/pytest tests/test_vpc_resolve.py -q</code>.</strong> Expected: FAIL.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Drop null override keys.</strong> In <code>FunctionSettingsResolver.resolve</code>, after filling the override and before <code>merge_settings</code>, call a module function <code>_without_null_vpc_keys(filled: dict[str, Any]) -&gt; dict[str, Any]</code> that returns <code>filled</code> with <code>vpc</code> reduced to its non-<code>None</code> keys. Pass this stripped override to both <code>merge_settings</code> and <code>ResolveErrorReport</code>. <code>merge_settings</code> itself is unchanged. (A literal <code>~</code> in an override is already gone: <code>_written</code> dumps the override with <code>exclude_none=True</code>; only a <code>${terraform.X}</code> that fills to null needs this.)</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Attribute errors.</strong> In <code>ResolveErrorReport._path</code>, when <code>loc[0] == "vpc"</code> and <code>len(loc) &gt; 1</code>, use the override prefix only if <code>loc[1]</code> is a key of <code>self._override.get("vpc", {})</code>; otherwise the base prefix. Other paths are unchanged.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Build the spec.</strong> In <code>config_loader.resolve</code>, pass <code>vpc=VpcSpec(**merged["vpc"]) if merged["vpc"] else None</code> to <code>FunctionSpec</code>.</li>
+<li class="step"><input type="checkbox"> <strong>Step 6: Run <code>.venv/bin/pytest -q</code>, <code>.venv/bin/mypy lambwright</code>, ruff on the three files.</strong> Expected: PASS.</li>
+<li class="step"><input type="checkbox"> <strong>Step 7: Commit</strong> <code>FEAT: resolve a Function's vpc block per Environment</code>.</li>
+</ul>
+<h3 id="task-4-the-gateway-reads-sends-and-waits-for-a-binding">Task 4: The gateway reads, sends and waits for a binding</h3>
+<p><strong>Files:</strong>
+- Modify: <code>lambwright/services/gateway.py</code> (<code>LiveConfiguration</code>, <code>LambdaGateway</code>, <code>BotocraftGateway</code>), <code>lambwright/settings.py</code>
+- Test: <code>tests/test_gateway_payloads.py</code> (extend), <code>tests/test_configuration.py</code> (extend)</p>
+<p><strong>Interfaces:</strong>
+- Consumes: <code>FunctionSpec.vpc: VpcSpec | None</code>.
+- Produces:
+  - <code>LiveConfiguration.subnets: list[str]</code> and <code>.security_groups: list[str]</code>, both <code>field(default_factory=list)</code>, after <code>environment</code> (existing constructions keep working).
+  - <code>LambdaGateway.update_configuration(self, spec: FunctionSpec, *, send_vpc: bool) -&gt; None</code> and <code>BotocraftGateway.configuration_model(self, spec, *, send_vpc: bool)</code>.
+  - <code>LambdaGateway.wait_updated(self, function_name: str, *, vpc_change: bool = False) -&gt; None</code>.
+  - <code>Settings.vpc_wait_attempts: int = Field(default=900, ge=1, description=...)</code> (env <code>LAMBWRIGHT_VPC_WAIT_ATTEMPTS</code>).
+  - <code>BotocraftGateway.__init__(self, profile, region, vpc_wait_attempts: int | None = None)</code>; <code>None</code> means <code>Settings().vpc_wait_attempts</code> at wait time.
+  - On failure after <code>VpcConfig</code> was sent, <code>BotocraftGateway</code> raises <code>ReleaseError</code> whose message starts <code>&lt;function_name&gt;: vpc update failed:</code> followed by the AWS error code and message (call refused) or the function's <code>LastUpdateStatusReasonCode</code> and <code>LastUpdateStatusReason</code> (waiter failed).</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Write the failing tests.</strong> In <code>tests/test_gateway_payloads.py</code> (the <code>gw</code> fixture is unchanged), give <code>SPEC</code> a <code>vpc=VpcSpec(subnets=["subnet-1", "subnet-2"], security_groups=["sg-1"])</code> variant <code>BOUND</code> and keep <code>SPEC</code> unbound:</li>
+<li><code>test_update_configuration_sends_only_owned_fields</code> now calls <code>gw.update_configuration(SPEC, send_vpc=False)</code>; the Stubber's expected params are unchanged (no <code>VpcConfig</code>);</li>
+<li><code>test_binding_sends_vpc_config</code>: <code>update_configuration(BOUND, send_vpc=True)</code> expects the same params plus <code>"VpcConfig": {"SubnetIds": ["subnet-1", "subnet-2"], "SecurityGroupIds": ["sg-1"]}</code> exactly;</li>
+<li><code>test_unbinding_sends_empty_lists</code>: <code>update_configuration(SPEC, send_vpc=True)</code> expects <code>"VpcConfig": {"SubnetIds": [], "SecurityGroupIds": []}</code>;</li>
+<li><code>test_live_configuration_reads_vpc</code>: a stubbed <code>get_function_configuration</code> response with <code>VpcConfig</code> <code>{"SubnetIds": ["subnet-1"], "SecurityGroupIds": ["sg-1"], "VpcId": "vpc-1"}</code> gives <code>subnets == ["subnet-1"]</code>, <code>security_groups == ["sg-1"]</code>; a response without <code>VpcConfig</code> gives two empty lists; a response with empty lists gives two empty lists;</li>
+<li><code>test_vpc_wait_uses_the_configured_ceiling</code>: replace <code>gw._fn</code> with a function returning a recording object, then <code>gw.wait_updated("f", vpc_change=True)</code> calls <code>wait_until_updated(max_attempts=900)</code> and <code>gw.wait_updated("f")</code> calls it with no <code>max_attempts</code>; <code>BotocraftGateway.__new__</code> plus <code>gw._vpc_wait_attempts = 5</code> makes it <code>5</code>;</li>
+<li><code>test_refused_binding_names_function_and_vpc</code>: <code>stub.add_client_error("update_function_configuration", "InvalidParameterValueException", "bad subnet")</code> makes <code>update_configuration(BOUND, send_vpc=True)</code> raise <code>ReleaseError</code> matching <code>p-h-test: vpc update failed: InvalidParameterValueException</code>; with <code>send_vpc=False</code> the same error is not wrapped (a <code>ClientError</code> propagates);</li>
+<li><code>test_failed_wait_reports_the_reason_code</code>: stub <code>get_function_configuration</code> (the waiter poll) returning <code>LastUpdateStatus: Failed</code>, then again (the re-read) with <code>LastUpdateStatusReasonCode: "InvalidSubnet"</code> and <code>LastUpdateStatusReason: "x"</code>; <code>wait_updated("p-h-test", vpc_change=True)</code> raises <code>ReleaseError</code> matching <code>p-h-test: vpc update failed: InvalidSubnet</code>. Use <code>Stubber</code> on <code>gw._fns.client</code>; because <code>_fn</code> does a <code>get</code>, add the extra stubbed response that <code>_fn</code> needs first (read <code>botocraft</code> 0.37.4's <code>get</code> to count the calls).
+  In <code>tests/test_configuration.py</code>, <code>test_vpc_wait_attempts_default_and_env</code>: default is 900; <code>LAMBWRIGHT_VPC_WAIT_ATTEMPTS=5</code> gives 5; <code>0</code> is rejected.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Run <code>.venv/bin/pytest tests/test_gateway_payloads.py tests/test_configuration.py -q</code>.</strong> Expected: FAIL.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Implement.</strong></li>
+<li><code>LiveConfiguration</code> and <code>get_live_configuration</code>: fill the two lists from <code>fn.VpcConfig</code> (<code>[]</code> when <code>VpcConfig</code> is <code>None</code> or its lists are <code>None</code>).</li>
+<li><code>configuration_model(spec, *, send_vpc)</code>: when <code>send_vpc</code>, set <code>VpcConfig=LambdaFunctionVpcConfig(SubnetIds=..., SecurityGroupIds=...)</code> from <code>spec.vpc</code> (both <code>[]</code> when <code>spec.vpc is None</code>); otherwise leave it <code>None</code>. Do not set <code>Ipv6AllowedForDualStack</code>.</li>
+<li><code>update_configuration(spec, *, send_vpc)</code>: call <code>self._fns.update(self.configuration_model(spec, send_vpc=send_vpc))</code>; when <code>send_vpc</code>, catch <code>botocore.exceptions.ClientError</code> and raise <code>ReleaseError(f"{spec.function_name}: vpc update failed: {code}: {message}") from err</code>.</li>
+<li><code>wait_updated(function_name, *, vpc_change=False)</code>: call <code>wait_until_updated(max_attempts=...)</code> when <code>vpc_change</code>, else <code>wait_until_updated()</code>; on <code>botocore.exceptions.WaiterError</code> when <code>vpc_change</code>, re-read the function and raise <code>ReleaseError(f"{function_name}: vpc update failed: {reason_code}: {reason}")</code>.</li>
+<li>Update the <code>LambdaGateway</code> protocol signatures and docstrings; add the <code>Settings</code> field with a <code>#:</code> comment.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Run <code>.venv/bin/pytest tests/test_gateway_payloads.py tests/test_configuration.py -q</code>.</strong> Expected: PASS. (<code>tests/test_release_service.py</code> and <code>tests/test_cli_secrets.py</code> fail until Task 5; do not commit yet.)</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Do not commit.</strong> The new signatures break <code>ReleaseService</code> and the test fakes until Task 5, so Tasks 4 and 5 are one commit (made at the end of Task 5), to keep the suite green at every commit.</li>
+</ul>
+<h3 id="task-5-release-decides-and-reports-the-binding">Task 5: Release decides and reports the binding</h3>
+<p><strong>Files:</strong>
+- Create: <code>lambwright/services/vpc_binding.py</code>, <code>tests/test_vpc_binding.py</code>
+- Modify: <code>lambwright/services/release_service.py</code>, <code>tests/test_release_service.py</code> (<code>FakeGateway</code>, the <code>Recording</code> subclass near line 295), <code>tests/test_cli_secrets.py</code> (<code>RecordingLambda</code>, line 261)
+- Test: <code>tests/test_vpc_binding.py</code>, <code>tests/test_release_service.py</code></p>
+<p><strong>Interfaces:</strong>
+- Consumes: <code>FunctionSpec.vpc</code>, <code>LiveConfiguration.subnets</code>/<code>.security_groups</code>, <code>VpcBindingChange</code>, the gateway signatures of Task 4.
+- Produces in <code>lambwright.services.vpc_binding</code>:
+  - <code>class VpcBindingClassifier</code> (no constructor arguments, stateless).
+  - <code>VpcBindingClassifier.field_changes(self, vpc: VpcSpec | None, live: LiveConfiguration) -&gt; list[tuple[str, list[str], list[str]]]</code>: one <code>(field, live_sorted, wanted_sorted)</code> per field of <code>subnets</code> and <code>security_groups</code> whose sorted lists differ; <code>wanted</code> is <code>[]</code> when <code>vpc is None</code>.
+  - <code>VpcBindingClassifier.classify(self, vpc: VpcSpec | None, live: LiveConfiguration) -&gt; VpcBindingChange</code>: bound means <code>live.subnets</code> is non-empty. With a block: <code>send=True</code>; <code>kind="binding"</code> when live is unbound, <code>"rebinding"</code> when bound and <code>field_changes</code> is non-empty, else <code>""</code>. Without a block: <code>send=True, kind="unbinding"</code> when live is bound, else <code>send=False, kind=""</code>.
+  - <code>ReleaseService.__init__</code> gains <code>classifier: VpcBindingClassifier | None = None</code> (a default instance when <code>None</code>), documented under <code>Args:</code>.
+  - <code>ReleaseService._configure(self, spec: FunctionSpec) -&gt; None</code>: reads <code>self._gw.get_live_configuration(name)</code> (a <code>LookupError</code> becomes <code>ReleaseError</code>), classifies, says <code>f"{name}: {kind} vpc"</code> when <code>kind</code>, then <code>update configuration</code> as today, calls <code>self._gw.update_configuration(spec, send_vpc=change.send)</code> and <code>self._gw.wait_updated(name, vpc_change=change.send)</code>. <code>release()</code> calls it between the first <code>wait_updated(name)</code> and <code>publish_version</code>.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Write the failing tests.</strong> In <code>tests/test_vpc_binding.py</code> (build <code>LiveConfiguration</code> with the other fields fixed): <code>classify</code> gives <code>("binding", True)</code> for a block and unbound live; <code>("rebinding", True)</code> when a subnet differs; <code>("", True)</code> for the same IDs in a different order; <code>("unbinding", True)</code> for no block and bound live; <code>("", False)</code> for no block and unbound live; a live with subnets but no security groups counts as bound. <code>field_changes</code> returns only the differing field, with sorted lists, and <code>[]</code> for equal sets in any order.
+  In <code>tests/test_release_service.py</code>, first update <code>FakeGateway</code>: <code>update_configuration(self, spec, *, send_vpc)</code> appends <code>("config", spec.memory, send_vpc)</code>; <code>wait_updated(self, n, *, vpc_change=False)</code> appends <code>("wait", vpc_change)</code>; a new <code>get_live_configuration(self, n)</code> returns <code>self.live</code> (a <code>LiveConfiguration</code> that tests can replace) and appends nothing to <code>calls</code>. Update the <code>Recording</code> subclass and <code>tests/test_cli_secrets.py::RecordingLambda</code> the same way. Then add, with a <code>BOUND = SPEC.model_copy(update={"vpc": VpcSpec(...)})</code>:</li>
+<li><code>test_release_sends_and_reports_the_binding</code> parametrized over the five classify cases: the <code>config</code> call has <code>send_vpc</code> as expected, the second <code>wait</code> has <code>vpc_change</code> equal to it, the first <code>wait</code> has <code>False</code>, and the progress lines include <code>p-hello-test: binding vpc</code> (or <code>rebinding</code>, <code>unbinding</code>) exactly when the kind is not empty, and none of them when it is <code>""</code>;</li>
+<li><code>test_unbound_function_never_receives_vpc_config</code>: <code>SPEC</code> against an unbound live sends <code>send_vpc=False</code>;</li>
+<li><code>test_release_stops_before_publish_when_binding_fails</code>: a gateway whose <code>update_configuration</code> raises <code>ReleaseError("p-hello-test: vpc update failed: x")</code> lets the error out of <code>release()</code> and <code>calls</code> has no <code>publish</code>;</li>
+<li><code>test_release_reads_live_after_the_image_update</code>: <code>calls</code> shows <code>code</code> and <code>wait</code> before the live read (record <code>("live",)</code> in this test's subclass) and <code>config</code> after it;</li>
+<li><code>test_pinned_release_keeps_the_binding</code>: with a <code>SecretPinner</code> and a <code>BOUND</code> spec that has an <code>ssm:</code> variable, the spec reaching <code>update_configuration</code> still has <code>vpc</code> (the pinner copies the spec with <code>model_copy</code>);</li>
+<li>the existing <code>test_release_orders_steps_and_waits_between_updates</code> still passes with its <code>kinds</code> list unchanged.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Run <code>.venv/bin/pytest tests/test_vpc_binding.py tests/test_release_service.py tests/test_cli_secrets.py -q</code>.</strong> Expected: FAIL.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Implement <code>VpcBindingClassifier</code></strong> in <code>lambwright/services/vpc_binding.py</code> with class and method docstrings per the contract, then <code>_configure</code> and the constructor argument in <code>release_service.py</code>.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Run the full suite, <code>.venv/bin/mypy lambwright</code>, ruff on touched files.</strong> Expected: PASS.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Commit Tasks 4 and 5 together</strong> <code>FEAT: Release binds, rebinds or unbinds a Function's VPC</code>.</li>
+</ul>
+<h3 id="task-6-plan-shows-the-binding-change">Task 6: Plan shows the binding change</h3>
+<p><strong>Files:</strong>
+- Modify: <code>lambwright/services/plan_service.py</code>, <code>tests/test_plan_service.py</code>
+- Test: <code>tests/test_plan_service.py</code>, <code>tests/test_cli_plan.py</code> (extend)</p>
+<p><strong>Interfaces:</strong>
+- Consumes: <code>VpcBindingClassifier.field_changes</code>, <code>LiveConfiguration.subnets</code>/<code>.security_groups</code>.
+- Produces: <code>PlanService.__init__</code> gains <code>classifier: VpcBindingClassifier | None = None</code>; <code>PlanService._vpc_diff(self, spec: FunctionSpec, live: LiveConfiguration) -&gt; list[PlanChange]</code>, called from <code>plan()</code> after <code>_diff</code>. A change is <code>PlanChange(function_name, "vpc.subnets" | "vpc.security_groups", str(old), str(new), "")</code> with the sorted lists as <code>str(list)</code> and masking through <code>self._redact</code>.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Write the failing tests</strong> (in <code>tests/test_plan_service.py</code>, using its <code>LIVE</code> and <code>live(**changes)</code> helper): a spec with a block and an unbound live reports both fields (<code>old == "[]"</code>, <code>new == "['subnet-1', 'subnet-2']"</code>); the same IDs in another order report nothing; a changed security group reports only <code>vpc.security_groups</code>; no block and an unbound live reports nothing; no block and a bound live reports both fields with <code>new == "[]"</code> (the hand-bound Function that the next Release would unbind); with <code>redact=lambda text: text.replace("subnet-1", "***")</code> the ID is masked in <code>old</code> and <code>new</code>. Lists render with <code>str(list)</code>, as <code>command</code> does today. In <code>tests/test_cli_plan.py</code> add one test that <code>plan</code> prints a <code>vpc.subnets</code> line for a bound spec against an unbound live (follow that file's existing <code>BASE</code> and invocation pattern).</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Run <code>.venv/bin/pytest tests/test_plan_service.py tests/test_cli_plan.py -q</code>.</strong> Expected: FAIL.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Implement <code>_vpc_diff</code> and the constructor argument.</strong> One loop over <code>classifier.field_changes(spec.vpc, live)</code>; no comparison logic in <code>plan_service.py</code>.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Run the full suite, mypy, ruff on touched files.</strong> Expected: PASS.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Commit</strong> <code>FEAT: plan shows a Function's VPC binding change</code>.</li>
+</ul>
+<h3 id="task-7-documentation-and-changelog">Task 7: Documentation and changelog</h3>
+<p><strong>Files:</strong>
+- Modify: <code>doc/source/overview/project_file.rst</code>, <code>doc/source/overview/ownership.rst</code>, <code>doc/source/overview/faq.rst</code>, <code>doc/source/changelog.rst</code>
+- Test: none (docs); build check below</p>
+<p><strong>Interfaces:</strong>
+- Consumes: the behaviour of Tasks 2 to 6 only; no code.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: <code>project_file.rst</code>.</strong> Add a "Running a Function in a VPC" section: the YAML example with <code>${terraform.subnets}</code> and <code>${terraform.security_groups}</code> (declared under <code>lookups:</code>), the limits (1 to 16, 1 to 5), that removing the block unbinds on the next Release, that a Function is bound in every Environment or in none, an <code>per_environment_overrides.&lt;env&gt;.vpc</code> example for hardcoded IDs, that <code>vpc: {}</code> and a null in an override mean no override, and that nothing about the IDs is checked. Say that <code>Ipv6AllowedForDualStack</code> is not exposed, so a value set by hand falls back to Lambda's default when Release changes the binding, and that a Demote returns <code>live</code> to a Version with its old binding without re-applying it to <code>$LATEST</code>. Add <code>vpc</code> to the list of settings an override may carry (near the line that lists <code>description</code>, <code>handler</code>, <code>memory</code>, <code>timeout</code>, <code>ephemeral_storage</code>).</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: <code>ownership.rst</code>.</strong> Add a table row: "VPC binding (subnets, security groups)" owned by lambwright, changed in <code>lambwright.yml</code> then Release. Add a note that Terraform owns the subnets, the groups, the role's network permissions and the routes, and that lambwright checks none of it. Add a common question: "I bound the Function in the Console and Release removed it", answering that the file is the whole truth and a hand change must be mirrored in <code>lambwright.yml</code>; <code>plan</code> shows it first.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: <code>faq.rst</code>.</strong> Add "How do I run a Function in a VPC?" with a pointer to the new <code>project_file.rst</code> section, and "Why is the first Release of a bound Function slow?" (first bind takes about three minutes, the wait is extended, <code>LAMBWRIGHT_VPC_WAIT_ATTEMPTS</code> changes the ceiling).</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: <code>changelog.rst</code>.</strong> Under <code>0.2.0</code> Enhancements, add: the optional <code>vpc:</code> block, bind, rebind and unbind on Release, <code>plan</code> output, the unbinding of hand-bound Functions without a block (announced), the new <code>LAMBWRIGHT_VPC_WAIT_ATTEMPTS</code> setting, and the botocraft 0.37.4 floor.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Build the docs.</strong> Run <code>make docs</code> (or the <code>sphinx-build</code> command in the <code>Makefile</code>). Expected: no new warnings; the ADR's <code>:doc:</code> roles resolve.</li>
+<li class="step"><input type="checkbox"> <strong>Step 6: Commit</strong> <code>DOCS: document the vpc: block, ownership and the changelog</code>.</li>
+</ul>
+<h3 id="task-8-check-it-against-real-aws">Task 8: Check it against real AWS</h3>
+<p><strong>Files:</strong>
+- None committed. Run from a throwaway script in <code>/tmp</code>.</p>
+<p><strong>Interfaces:</strong>
+- Consumes: <code>BotocraftGateway</code> and <code>VpcBindingClassifier</code> as built above. Profile <code>sso-imss-ai-test</code>, region <code>us-west-2</code>, role <code>lambda-vpc-execution</code>, VPC <code>ai-workspace</code> (<code>vpc-096c354780208b96e</code>). The user has allowed creating, updating and removing a throwaway Function in this profile only; log in first with <code>aws sso login --profile sso-imss-ai-test</code> and run nothing else against it.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: Create a throwaway zip Function</strong> named <code>lambwright-vpc-smoke-&lt;random&gt;</code> with botocraft, in no VPC, with the role above; pick two subnets and one security group from the VPC with botocraft's EC2 models.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: Drive the gateway as Release does.</strong> For each of unbound to bound, same binding again, changed security group and bound to unbound: read <code>get_live_configuration</code>, <code>classify</code> it against a <code>VpcSpec</code>/<code>None</code>, call <code>update_configuration(spec, send_vpc=change.send)</code> then <code>wait_updated(name, vpc_change=change.send)</code>, and read the configuration back. Expected: the kinds are <code>binding</code>, <code>""</code> (with <code>send</code> true), <code>rebinding</code>, <code>unbinding</code>; the read-backs match; the first bind may take about three minutes.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: Check the failure message.</strong> Call <code>update_configuration</code> with a subnet ID that does not exist. Expected: <code>ReleaseError</code> starting <code>&lt;name&gt;: vpc update failed: InvalidParameterValueException</code>, and <code>$LATEST</code> unchanged.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: Container Function (only if an Image is at hand).</strong> The ADR did not probe a container Function. If a pushed Image in this account is available, repeat steps 2 and 3 on a container Function and record the result; if none is, say so in the final report. Do not build or push an Image for this.</li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Delete the throwaway Function and confirm it is gone</strong> with botocraft's <code>function_exists</code>. Expected: <code>False</code>.</li>
+</ul>
+<h3 id="task-9-the-gauntlet-and-the-quality-gates">Task 9: The Gauntlet and the quality gates</h3>
+<p><strong>Files:</strong>
+- None (verification); fix anything it finds in the file that owns the problem.</p>
+<p><strong>Interfaces:</strong>
+- Consumes: everything above.</p>
+<ul>
+<li class="step"><input type="checkbox"> <strong>Step 1: <code>.venv/bin/pytest -q</code>.</strong> Expected: PASS.</li>
+<li class="step"><input type="checkbox"> <strong>Step 2: <code>.venv/bin/ruff check lambwright tests</code> and <code>.venv/bin/ruff format --check</code> on touched files; <code>.venv/bin/mypy lambwright</code>.</strong> Expected: no new findings. Existing E501 at <code>cli/cli.py:137</code>, <code>services/gateway.py:1</code>, <code>settings.py:132</code> are not yours.</li>
+<li class="step"><input type="checkbox"> <strong>Step 3: <code>make napoleon-gate</code>.</strong> Expected: no new violations (judge by symbol); report any that are pre-existing.</li>
+<li class="step"><input type="checkbox"> <strong>Step 4: <code>graphify update .</code>.</strong></li>
+<li class="step"><input type="checkbox"> <strong>Step 5: Run the <code>gauntlet</code> skill</strong> against the branch. The change touches an AWS write path, so its evidence report must include the real-AWS results of Task 8 and the Stubber payload tests.</li>
+<li class="step"><input type="checkbox"> <strong>Step 6: Commit any fixes</strong> <code>FIX: &lt;what the gates found&gt;</code>, and hand the branch back for review.</li>
+</ul></main></body></html>
