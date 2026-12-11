@@ -18,6 +18,8 @@ OUTPUTS: dict[str, dict] = {
     "security_groups": {"value": ["sg-a"]},
     "nothing": {"value": None},
     "empty": {"value": []},
+    "dup": {"value": ["subnet-a", "subnet-a"]},
+    "many": {"value": [f"subnet-{i}" for i in range(17)]},
 }
 
 OVERRIDE = "functions.hello.per_environment_overrides.test.vpc"
@@ -118,10 +120,18 @@ def test_override_error_is_reported_under_the_override() -> None:
     assert f"{OVERRIDE}.subnets: at least 1 items" in str(caught.value)
 
 
-def test_no_error_text_holds_an_id() -> None:
-    vpc = {"subnets": "${terraform.empty}", "security_groups": ["sg-secretish"]}
+def test_repeated_id_error_never_holds_the_id() -> None:
     with pytest.raises(ConfigurationError) as caught:
-        spec_for(vpc, {"security_groups": "${terraform.empty}"})
+        spec_for({**LITERAL, "subnets": "${terraform.dup}"})
     text = str(caught.value)
-    assert "sg-secretish" not in text
-    assert "subnet-" not in text
+    assert "functions.hello.vpc.subnets" in text
+    assert "must not repeat an ID" in text
+    assert "subnet-a" not in text
+
+
+def test_too_many_ids_error_never_holds_an_id() -> None:
+    with pytest.raises(ConfigurationError) as caught:
+        spec_for({**LITERAL, "subnets": "${terraform.many}"})
+    text = str(caught.value)
+    assert "at most 16 items" in text
+    assert not [i for i in range(17) if f"subnet-{i}" in text]
