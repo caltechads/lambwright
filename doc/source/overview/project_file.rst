@@ -224,11 +224,11 @@ bound, and has no block, never has a binding sent.
 
 A Version is published only after Lambda has applied the binding. If Lambda refuses the
 binding, or fails to apply it, Release stops before it publishes: no new Version
-exists and ``live`` does not move. The error names the Function and ``vpc``. The new
-Image is already on ``$LATEST``, and so may be the binding that failed, so fix the
+exists and ``live`` does not move. The error names the Function and ``vpc``.
+``$LATEST`` already holds the new Image and may hold the binding that failed. Fix the
 cause and run the Release again; it reads the live state afresh and sends the binding
-again. After a failed unbinding, run ``lambwright plan`` to confirm that the binding is
-gone. The first bind of a Function is slow, because Lambda creates network interfaces
+again. If you want to check first, run ``lambwright plan``; if it still lists ``vpc``
+changes, Release again. The first bind of a Function is slow, because Lambda creates network interfaces
 for it (see :doc:`/overview/faq`).
 
 **What ``plan`` shows.** ``lambwright plan`` lists the binding as ``vpc.subnets`` and

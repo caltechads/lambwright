@@ -92,6 +92,7 @@ Environment Variable Mapping
 - ``LAMBWRIGHT_QUIET_MODE`` → ``quiet_mode``
 - ``LAMBWRIGHT_LOG_LEVEL`` → ``log_level``
 - ``LAMBWRIGHT_LOG_FILE`` → ``log_file``
+- ``LAMBWRIGHT_VPC_WAIT_ATTEMPTS`` → ``vpc_wait_attempts``
 
 Command-Line Options
 --------------------
