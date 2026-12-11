@@ -213,8 +213,8 @@ Consequences
   could time out. ``wait_updated(name, *, vpc_change=True)`` therefore passes a larger
   ``max_attempts`` (``Settings``, default 900) when the update carried ``VpcConfig``.
 - ``Ipv6AllowedForDualStack`` is not exposed. Sending a binding sends only the two lists,
-  so a value set by hand on a Function falls back to Lambda's default when Release changes
-  the binding. It follows from the file being the whole truth.
+  so a value set by hand on a Function falls back to Lambda's default on the next Release
+  of a bound Function, because the binding is sent every time. It follows from the file being the whole truth.
 - Not decided here: checking that the IDs exist and match, and refusing or warning before
   an unbinding. An unbinding is shown by ``plan`` and named in Release's output, and that
   is all.

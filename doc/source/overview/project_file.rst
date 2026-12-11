@@ -227,9 +227,9 @@ binding, or fails to apply it, Release stops before it publishes: no new Version
 exists and ``live`` does not move. The error names the Function and ``vpc``.
 ``$LATEST`` already holds the new Image and may hold the binding that failed. Fix the
 cause and run the Release again; it reads the live state afresh and sends the binding
-again. If you want to check first, run ``lambwright plan``; if it still lists ``vpc``
-changes, Release again. The first bind of a Function is slow, because Lambda creates network interfaces
-for it (see :doc:`/overview/faq`).
+again. ``lambwright plan`` compares ``$LATEST``, not ``live``, so a clean ``plan`` after
+a failed Release does not mean the Release can be skipped. The first bind of a Function
+is slow, because Lambda creates network interfaces for it (see :doc:`/overview/faq`).
 
 **What ``plan`` shows.** ``lambwright plan`` lists the binding as ``vpc.subnets`` and
 ``vpc.security_groups`` changes, with sorted lists, when they differ from the live
@@ -239,8 +239,8 @@ going to empty, which is the unbinding the next Release performs.
 .. note::
 
    ``Ipv6AllowedForDualStack`` is not exposed. Release sends only the two lists, so a
-   value you set by hand on the Function falls back to Lambda's default whenever Release
-   changes the binding.
+   value you set by hand on the Function falls back to Lambda's default on the next
+   Release of a bound Function, because Release sends the binding every time.
 
    A published Version keeps the binding it was released with. A Demote moves ``live``
    back to an earlier Version with that Version's old binding, and does not re-apply
