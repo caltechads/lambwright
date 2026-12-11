@@ -270,8 +270,9 @@ class BotocraftGateway:
                 ``vpc_wait_attempts`` polls instead of botocore's default.
 
         Raises:
-            ReleaseError: If ``vpc_change`` and the update failed; the message names
-                the Function, ``vpc`` and Lambda's reason code and reason.
+            ReleaseError: If ``vpc_change`` and the update failed or the wait ran
+                out; the message names the Function, ``vpc`` and Lambda's reason code
+                and reason, or the waiter's own message when Lambda gave none.
 
         """
         fn = self._fn(function_name)
@@ -289,12 +290,10 @@ class BotocraftGateway:
         try:
             fn.wait_until_updated(max_attempts=attempts)
         except WaiterError as err:
-            latest = self._fn(function_name)
-            msg = (
-                f"{function_name}: vpc update failed: "
-                f"{latest.LastUpdateStatusReasonCode or ''}: "
-                f"{latest.LastUpdateStatusReason or ''}"
-            )
+            code = getattr(err, "status_reason_code", None)
+            reason = getattr(err, "status_reason", None)
+            detail = ": ".join(d for d in (code, reason) if d) or str(err)
+            msg = f"{function_name}: vpc update failed: {detail}"
             raise ReleaseError(msg) from err
 
     def publish_version(self, function_name: str, description: str) -> str:

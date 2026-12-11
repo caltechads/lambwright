@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import boto3
 import pytest
-from botocore.exceptions import ClientError
+from botocore.exceptions import ClientError, WaiterError
 from botocore.stub import Stubber
 
 from lambwright.exc import ReleaseError
@@ -181,35 +181,58 @@ def test_refused_update_without_vpc_is_not_wrapped(gw):
             gw.update_configuration(SPEC, send_vpc=False)
 
 
-def test_failed_wait_reports_the_reason_code(gw):
-    # botocraft's waiter builds its own client, so share one client per service.
+def _share_clients(gw):
+    """Make botocraft's waiter use the stubbed client: one client per service."""
     session = gw._fns.session
     clients = {}
     real_client = session.client
     session.client = lambda name, **kw: clients.setdefault(name, real_client(name, **kw))
     gw._fns = gw._fns.using(session)
-    failed = {"Configuration": {"FunctionName": "p-h-test", "LastUpdateStatus": "Failed"}}
-    reread = {
-        "FunctionName": "p-h-test",
-        "LastUpdateStatus": "Failed",
-        "LastUpdateStatusReasonCode": "InvalidSubnet",
-        "LastUpdateStatusReason": "x",
-    }
+
+
+def _stub_wait(stub, status, **reason):
+    """Queue what ``wait_updated`` reads: the function, then one waiter poll."""
+    stub.add_response(
+        "get_function_configuration",
+        {"FunctionName": "p-h-test"},
+        {"FunctionName": "p-h-test"},
+    )
+    configuration = {"FunctionName": "p-h-test", "LastUpdateStatus": status, **reason}
+    stub.add_response(
+        "get_function", {"Configuration": configuration}, {"FunctionName": "p-h-test"}
+    )
+
+
+def test_failed_wait_reports_the_reason_code(gw):
+    _share_clients(gw)
     with Stubber(gw._fns.client) as stub:
-        # _fn reads the function; the waiter polls GetFunction; the re-read is
-        # another get_function_configuration.
-        stub.add_response(
-            "get_function_configuration",
-            {"FunctionName": "p-h-test"},
-            {"FunctionName": "p-h-test"},
+        _stub_wait(
+            stub,
+            "Failed",
+            LastUpdateStatusReasonCode="InvalidSubnet",
+            LastUpdateStatusReason="x",
         )
-        stub.add_response("get_function", failed, {"FunctionName": "p-h-test"})
-        stub.add_response(
-            "get_function_configuration", reread, {"FunctionName": "p-h-test"}
-        )
-        with pytest.raises(ReleaseError, match="p-h-test: vpc update failed: InvalidSubnet"):
+        with pytest.raises(
+            ReleaseError, match="^p-h-test: vpc update failed: InvalidSubnet: x$"
+        ):
             gw.wait_updated("p-h-test", vpc_change=True)
         stub.assert_no_pending_responses()
+
+
+def test_timed_out_wait_names_the_function_and_the_cause(gw):
+    _share_clients(gw)
+    gw._vpc_wait_attempts = 1
+    with Stubber(gw._fns.client) as stub:
+        _stub_wait(stub, "InProgress")
+        with pytest.raises(ReleaseError) as info:
+            gw.wait_updated("p-h-test", vpc_change=True)
+        stub.assert_no_pending_responses()
+    prefix = "p-h-test: vpc update failed: "
+    message = str(info.value)
+    assert message.startswith(prefix)
+    assert message[len(prefix) :].strip(" :")
+    assert "attempts" in message
+    assert isinstance(info.value.__cause__, WaiterError)
 
 
 @pytest.mark.parametrize("routing", [None, {"3": 0.1}])
