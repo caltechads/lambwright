@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from lambwright.services.gateway import AliasAlarm
+from lambwright.services.gateway import AliasAlarm, AliasState, LiveConfiguration
 
 
 class FakeStateGateway:
@@ -54,6 +54,69 @@ class FakeParameterGateway:
 
     def delete(self, name) -> None:
         self._history.pop(name, None)
+
+
+class FakeGateway:
+    """Records calls; Versions 1 and 2 exist, live is 2."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple] = []
+        self.versions = ["1", "2"]
+        self.alias = AliasState("2")
+        #: What ``get_environment`` returns: the live Version's variables.
+        self.live_environment: dict[str, str] = {}
+        #: What ``get_live_configuration`` returns; tests replace it.
+        self.live = LiveConfiguration(
+            version="$LATEST",
+            image_uri=None,
+            command=[],
+            memory=256,
+            timeout=30,
+            ephemeral_storage=512,
+            environment={},
+        )
+
+    def get_live_configuration(self, n):
+        return self.live
+
+    def get_environment(self, n, a):
+        return dict(self.live_environment)
+
+    def update_code(self, n, image):
+        self.calls.append(("code", image))
+
+    def update_configuration(self, spec, *, send_vpc):
+        self.calls.append(("config", spec.memory, send_vpc))
+
+    def wait_updated(self, n, *, vpc_change=False):
+        self.calls.append(("wait", vpc_change))
+
+    def publish_version(self, n, d):
+        self.versions.append(str(len(self.versions) + 1))
+        self.calls.append(("publish", self.versions[-1]))
+        return self.versions[-1]
+
+    def wait_version_active(self, n, v):
+        self.calls.append(("active", v))
+
+    def get_alias(self, n, a):
+        return self.alias
+
+    def set_alias(self, n, a, v, routing=None):
+        self.calls.append(("alias", v, routing))
+        self.alias = AliasState(v, routing or {})
+
+    def list_versions(self, n):
+        return self.versions
+
+    def function_exists(self, n):
+        return True
+
+    def list_function_names(self, prefix):
+        return []
+
+    def update_status(self, n):
+        return "Successful"
 
 
 def configured(raw: dict) -> dict:
