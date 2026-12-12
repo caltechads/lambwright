@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import math
 from typing import TYPE_CHECKING, NoReturn
 
@@ -226,6 +227,9 @@ class GradualPromote:
         """
         Point ``live`` back at the prior Version and verify it by reading it.
 
+        The progress line is said first, but a failing ``say`` is ignored so the
+        Demote always runs.
+
         Args:
             cause: Why the Promote stopped, for the failure text.
             original: The exception that stopped the Promote, if any; a failed
@@ -235,7 +239,9 @@ class GradualPromote:
             PromoteStoppedError: If the Demote failed or was not seen on read-back.
 
         """
-        self._say(f"{self._fn}: demoting live to version {self._prior}")
+        # A broken progress sink must not stop the Demote or hide the cause.
+        with contextlib.suppress(Exception):
+            self._say(f"{self._fn}: demoting live to version {self._prior}")
         try:
             self._gateway.set_alias(self._fn, LIVE, self._prior)
             found = self._gateway.get_alias(self._fn, LIVE)

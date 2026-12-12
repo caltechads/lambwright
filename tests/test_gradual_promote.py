@@ -368,3 +368,42 @@ def test_progress_lines_on_stop(path):
         run.promote.run()
     said = ("say", f"{FN}: demoting live to version 2")
     assert run.gw.calls.index(said) < run.gw.calls.index(("alias", "2", None))
+
+
+def _broken(only: str | None = None):
+    """Return a ``say`` that raises, on every line or only on lines with ``only``."""
+
+    def say(line: str) -> None:
+        if only is None or only in line:
+            msg = "sink broke"
+            raise RuntimeError(msg)
+
+    return say
+
+
+def test_broken_progress_sink_still_demotes_and_reraises_original():
+    run = Run([alarm()], say=_broken())
+    with pytest.raises(RuntimeError, match="sink broke"):
+        run.promote.run()
+    assert run.gw.alias == AliasState("2")
+    assert len(run.demotes()) == 1
+
+
+def test_failing_demoting_line_still_demotes_on_alarm_stop():
+    run = Run([alarm("x-errors", "ALARM")], say=_broken("demoting"))
+    exc = stopped(run)
+    assert str(exc) == (
+        f"{FN}: alarm fired at 10% of version 4: x-errors; demoted live to version 2"
+    )
+    assert run.gw.alias == AliasState("2")
+    assert len(run.demotes()) == 1
+
+
+def test_failing_demoting_line_still_demotes_on_lambda_error():
+    run = Run([alarm()], say=_broken("demoting"))
+    original = RuntimeError("step broke")
+    run.fail_write(lambda v, r: v == "4", original)
+    with pytest.raises(RuntimeError) as info:
+        run.promote.run()
+    assert info.value is original
+    assert run.gw.alias == AliasState("2")
