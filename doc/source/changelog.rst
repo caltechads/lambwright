@@ -114,8 +114,9 @@ Enhancements
   announces it with ``unbinding vpc``.
 - Add the setting ``LAMBWRIGHT_VPC_WAIT_ATTEMPTS`` (default 900, one second each), the most
   polls Release makes while a binding change is applied.
-- Require ``botocraft>=0.37.4``. Earlier versions fail on an update that carries a VPC
-  binding (0.37.2) or on a ``get`` of a published Version (0.37.3).
+- Require ``botocraft>=0.37.5``. Earlier versions fail on an update that carries a VPC
+  binding (0.37.2) or on a ``get`` of a published Version (0.37.3), and 0.37.5 adds
+  ``MetricAlarm.objects.list_for_metric``, which the alarm check uses.
 - A gradual Promote (``--steps`` with a partial Step, such as ``10,50,100``) now reads the
   CloudWatch alarms on the ``live`` Alias and Demotes ``live`` if one fires (ADR 0010).
   Alarms are found by what they watch (``AWS/Lambda`` ``Errors``, ``Throttles`` or
@@ -130,14 +131,15 @@ Enhancements
 - A gradual Promote needs the IAM action ``cloudwatch:DescribeAlarmsForMetric`` with
   ``Resource: "*"``. Instant Promotes, ``release --no-promote`` and ``demote`` make no
   CloudWatch call and need nothing new.
-- Require ``botocraft>=0.37.5``, which adds ``MetricAlarm.objects.list_for_metric``.
 - ``release`` validates ``--steps`` before it pins Secrets or writes anything, so a
   malformed ``--steps`` no longer fails after a Version was published.
 - ``--steps 100`` is an instant Promote.
 - **Behaviour change:** the default ``--interval`` of ``promote`` and ``release`` is now
   300 seconds (was 60). A 60-second alarm period with three evaluation periods needs 180,
   so 60 was refused by almost every real alarm. ``10,50,100`` now waits ten minutes where
-  it waited two. Pass ``--interval`` to choose another value.
+  it waited two. Pass ``--interval`` to choose another value. ``--interval`` must be a
+  finite number of seconds, zero or more; the CLI rejects a negative value, and a gradual
+  Promote refuses a negative or non-finite one before it moves any traffic.
 
 Upgrade notes
 ^^^^^^^^^^^^^

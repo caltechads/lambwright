@@ -150,8 +150,10 @@ release
 Before each Function's first write, ``release`` runs Preflight for that Function: the Shell
 exists, the image tag exists in ECR, and no update is in progress. The ECR check needs
 the IAM permission ``ecr:BatchGetImage``, and looks in the session's own registry, so
-an image in another account's registry may be reported missing. A Preflight failure
-lists every failing check and exits 2, like ``plan``; any other Release failure exits 1.
+an image in another account's registry may be reported missing. With ``--steps`` (a
+gradual Promote), Preflight also runs the Alias alarm checks described under ``promote``
+below. A Preflight failure lists every failing check and exits 2, like ``plan``; any other
+Release failure exits 1.
 
 With several Functions, Preflight runs for each one inside the release loop, so a
 failure for one Function can come after an earlier Function has been released.
@@ -178,6 +180,8 @@ CloudWatch cannot be read. After each partial Step it waits ``--interval`` secon
 that nobody else moved ``live`` and reads the alarms again. If one has fired, lambwright
 Demotes ``live`` to the Version it had when the Promote began and exits 1. The default
 ``--interval`` is 300 seconds. It was 60, which almost every real alarm refuses.
+``--interval`` must be a finite number of seconds, zero or more; a gradual Promote refuses
+anything else before it moves any traffic.
 
 The alarms belong to Terraform, and lambwright only reads them. What an alarm must look
 like, how long ``--interval`` must be, the IAM action the role needs

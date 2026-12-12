@@ -264,8 +264,8 @@ These limits are accepted. Please read them before you rely on the check.
   traffic, so the owner's threshold decides how bad a Step must be to fire.
 - ``Period`` times ``EvaluationPeriods`` is the least the interval must be, not a safe value.
   Lambda publishes metrics a minute or two behind, and an alarm evaluates on its own
-  schedule, so an interval equal to the window can still read stale data. The documentation
-  advises a margin. ``DatapointsToAlarm`` is not considered: an M-of-N alarm can fire sooner
+  schedule, so an interval equal to the window can still read stale data. Allow a margin
+  of a minute or two. ``DatapointsToAlarm`` is not considered: an M-of-N alarm can fire sooner
   than the window, and the check conservatively uses the whole window.
 - An alarm's ``ALARM`` state at a check may come from the window of an earlier Step.
 - A ``SIGKILL``, a ``SIGTERM`` with no Python handler (for example a CodeBuild timeout), or

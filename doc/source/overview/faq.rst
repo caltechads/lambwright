@@ -73,9 +73,11 @@ Why was my gradual Promote refused?
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 A gradual Promote (``--steps 10,50,100``) reads the CloudWatch alarms on the ``live`` Alias,
-and it will not start unless they can protect the Promote. Nothing has moved when it is
-refused. The command exits 2 and the message names the Function and every problem that
-applies. There are four causes.
+and it will not start unless they can protect the Promote. When it is refused, ``live`` has
+not moved. The command exits 2 and the message names the Function and every problem that
+applies. With ``release``, the refusal can come after the new Version was published (the
+message then says so); the Version exists, and a later ``promote`` can finish the job once
+the cause is fixed. There are four causes.
 
 *No alarms found.* Lambwright looks for alarms on ``AWS/Lambda`` ``Errors``, ``Throttles``
 or ``Duration`` with exactly the dimensions ``FunctionName=<function>`` and
