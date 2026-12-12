@@ -196,7 +196,7 @@ wheels = [
 
 [[package]]
 name = "botocraft"
-version = "0.37.4"
+version = "0.37.5"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
@@ -213,9 +213,9 @@ dependencies = [
     { name = "pydantic-settings" },
     { name = "pyyaml" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/6a/4c/2001aa183f05c01803647ab2aef97d586c72ddfbb721a99a5961eec594d7/botocraft-0.37.4.tar.gz", hash = "sha256:654b0f6bd2b229b392c0324e11997725f28c2e94802471a8002724d7430387df", size = 1204306, upload-time = "2026-12-11T01:13:40.007Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/55/3d/0817f66411f13ffe97d20c98ed96d892ea7c35c5f315ad91f44a292403c4/botocraft-0.37.5.tar.gz", hash = "sha256:ccf9af05e20ed1526e867e09246295e2f2e8be361849e389580199b09d86d1cf", size = 1206054, upload-time = "2026-12-11T23:31:59.848Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/8e/79/35c9d6cf145b9c1ca6313cecd4b377b6e008dc8173c7d6c799b18891e1d2/botocraft-0.37.4-py3-none-any.whl", hash = "sha256:9596fc7116e1a553c92c1a7895ad28ac09d286a0bf817ffddfd679b1a30ee391", size = 1348855, upload-time = "2026-12-11T01:13:37.639Z" },
+    { url = "https://files.pythonhosted.org/packages/be/33/e86df5ef63853fc0c2dcc39891bcfad2ca7912eb4b0bf31decb861aab96d/botocraft-0.37.5-py3-none-any.whl", hash = "sha256:c71375ec7e3a88f210057026b9a4361b5e2acc674060cd27d13e432a5a9b5642", size = 1350636, upload-time = "2026-12-11T23:31:57.807Z" },
 ]
 
 [[package]]
@@ -800,7 +800,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "boto3", specifier = ">=1.43.29" },
-    { name = "botocraft", specifier = ">=0.37.4" },
+    { name = "botocraft", specifier = ">=0.37.5" },
     { name = "click", specifier = ">=8.1.7" },
     { name = "pydantic", specifier = ">=2.10.6" },
     { name = "pydantic-settings", specifier = ">=2.5.2" },

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, NoReturn, Protocol
+from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -533,6 +533,155 @@ class BotocraftEcrGateway:
         # another account's registry is looked up in the session's own registry.
         found = self._images.get(repository, ImageIdentifier(imageTag=tag))
         return found is not None
+
+
+#: The Alias whose alarms gate a gradual Promote.
+ALARM_ALIAS = "live"
+
+#: The ``AWS/Lambda`` metrics whose alarms are looked up.
+ALARM_METRICS = ("Errors", "Throttles", "Duration")
+
+
+@dataclass(frozen=True)
+class AliasAlarm:
+    """A CloudWatch metric alarm on the ``live`` Alias of a Function."""
+
+    #: The alarm name.
+    name: str
+    #: ``OK``, ``ALARM`` or ``INSUFFICIENT_DATA``.
+    state: str
+    #: The evaluation period in seconds, if known.
+    period: int | None
+    #: How many periods are evaluated, if known.
+    evaluation_periods: int | None
+
+    @property
+    def window(self) -> int:
+        """
+        Give the seconds the alarm needs to evaluate once.
+
+        Returns:
+            The period times the evaluation periods; ``0`` if either is unknown.
+
+        """
+        return (self.period or 0) * (self.evaluation_periods or 0)
+
+
+class CloudWatchGateway(Protocol):
+    """What a gradual Promote needs from CloudWatch."""
+
+    def alias_alarms(self, function_name: str) -> list[AliasAlarm]:
+        """
+        Return the metric alarms on the ``live`` Alias of a Function.
+
+        Args:
+            function_name: The Lambda function name.
+
+        """
+
+
+class BotocraftCloudWatchGateway:
+    """
+    ``CloudWatchGateway`` over botocraft's ``MetricAlarm``.
+
+    Needs the IAM action ``cloudwatch:DescribeAlarmsForMetric``. It finds metric
+    alarms only (not composite alarms), and a dimension match is exact: an alarm
+    is found only if its dimensions are exactly ``FunctionName`` and ``Resource``.
+
+    The session is built on first use, not in the constructor, so building the
+    gateway never fails for a missing AWS profile.
+
+    Args:
+        profile: AWS profile.
+        region: AWS region.
+
+    """
+
+    def __init__(self, profile: str, region: str) -> None:
+        """
+        Remember the profile and region; connect on first use.
+
+        Args:
+            profile: AWS profile.
+            region: AWS region.
+
+        """
+        #: AWS profile.
+        self._profile = profile
+        #: AWS region.
+        self._region = region
+        #: botocraft's alarm manager; ``None`` until the first read.
+        self._alarms: Any = None
+
+    def alias_alarms(self, function_name: str) -> list[AliasAlarm]:
+        """
+        Return the metric alarms on the ``live`` Alias of a Function.
+
+        Looks up ``AWS/Lambda`` ``Errors``, ``Throttles`` and ``Duration`` with
+        the dimensions ``FunctionName=<function>`` and
+        ``Resource=<function>:live``, and merges the results by alarm name.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Returns:
+            The alarms sorted by name; empty when there are none.
+
+        Raises:
+            AlarmReadError: If CloudWatch or botocore reports an error.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+        from botocraft.services.cloudwatch import CloudWatchDimension  # noqa: PLC0415
+
+        from lambwright.exc import AlarmReadError  # noqa: PLC0415
+
+        dimensions = [
+            CloudWatchDimension(Name="FunctionName", Value=function_name),
+            CloudWatchDimension(
+                Name="Resource", Value=f"{function_name}:{ALARM_ALIAS}"
+            ),
+        ]
+        found: dict[str, AliasAlarm] = {}
+        try:
+            alarms = self._manager()
+            for metric in ALARM_METRICS:
+                for a in alarms.list_for_metric(
+                    metric, "AWS/Lambda", Dimensions=dimensions
+                ):
+                    name = str(a.AlarmName or "")
+                    found[name] = AliasAlarm(
+                        name=name,
+                        state=a.StateValue or "INSUFFICIENT_DATA",
+                        period=a.Period,
+                        evaluation_periods=a.EvaluationPeriods,
+                    )
+        except ClientError as err:
+            detail = err.response.get("Error", {})
+            raise AlarmReadError(
+                detail.get("Code", "ClientError"), detail.get("Message", str(err))
+            ) from err
+        except BotoCoreError as err:
+            raise AlarmReadError(type(err).__name__, str(err)) from err
+        return [found[name] for name in sorted(found)]
+
+    def _manager(self) -> Any:
+        """
+        Return botocraft's alarm manager, building the session on first use.
+
+        Returns:
+            The ``MetricAlarm`` manager bound to the session.
+
+        """
+        if self._alarms is None:
+            import boto3  # noqa: PLC0415
+            from botocraft.services.cloudwatch import MetricAlarm  # noqa: PLC0415
+
+            session = boto3.Session(
+                profile_name=self._profile, region_name=self._region
+            )
+            self._alarms = MetricAlarm.objects.using(session)
+        return self._alarms
 
 
 class StateGateway(Protocol):

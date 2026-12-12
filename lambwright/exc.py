@@ -76,3 +76,85 @@ class StateAccessError(LambwrightError):
 
 class StateReadError(ConfigurationError):
     """Raised when the Terraform state cannot be read, or lacks a needed output."""
+
+
+class AlarmReadError(LambwrightError):
+    """
+    Raised by the CloudWatch gateway when Alias alarms cannot be read.
+
+    Args:
+        code: The AWS error code, or the botocore error class name.
+        message: The AWS error message, or the botocore error text.
+
+    """
+
+    def __init__(self, code: str, message: str) -> None:
+        """
+        Keep the code and the message.
+
+        Args:
+            code: The AWS error code, or the botocore error class name.
+            message: The AWS error message, or the botocore error text.
+
+        """
+        super().__init__(f"{code}: {message}")
+        #: The AWS error code, or the botocore error class name.
+        self.code = code
+        #: The AWS error message, or the botocore error text.
+        self.message = message
+
+
+class PromoteStoppedError(ReleaseError):
+    """
+    Raised when a gradual Promote stopped before reaching 100%.
+
+    Args:
+        text: The full message to show the user.
+        function: The Function that was being Promoted.
+        cause: Why the Promote stopped.
+        pct: The traffic percentage the new Version had reached.
+        new: The Version being Promoted.
+        prior: The Version it replaced.
+        demote_failed: Whether the automatic Demote also failed.
+
+    """
+
+    def __init__(  # noqa: PLR0913
+        self,
+        text: str,
+        *,
+        function: str,
+        cause: str,
+        pct: int,
+        new: str,
+        prior: str,
+        demote_failed: bool,
+    ) -> None:
+        """
+        Keep the message and the facts of the stop.
+
+        Args:
+            text: The full message to show the user.
+
+        Keyword Args:
+            function: The Function that was being Promoted.
+            cause: Why the Promote stopped.
+            pct: The traffic percentage the new Version had reached.
+            new: The Version being Promoted.
+            prior: The Version it replaced.
+            demote_failed: Whether the automatic Demote also failed.
+
+        """
+        super().__init__(text)
+        #: The Function that was being Promoted.
+        self.function = function
+        #: Why the Promote stopped.
+        self.cause = cause
+        #: The traffic percentage the new Version had reached.
+        self.pct = pct
+        #: The Version being Promoted.
+        self.new = new
+        #: The Version it replaced.
+        self.prior = prior
+        #: Whether the automatic Demote also failed.
+        self.demote_failed = demote_failed

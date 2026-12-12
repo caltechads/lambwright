@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+from lambwright.services.gateway import AliasAlarm
+
 
 class FakeStateGateway:
     """Serves Terraform state JSON and records reads."""
@@ -61,3 +63,38 @@ def configured(raw: dict) -> dict:
         for name, fn in raw.get("functions", {}).items()
     }
     return {**raw, "functions": functions}
+
+
+def alarm(
+    name: str = "x-errors",
+    state: str = "OK",
+    period: int | None = 60,
+    periods: int | None = 1,
+) -> AliasAlarm:
+    """Return an ``AliasAlarm`` with the given fields."""
+    return AliasAlarm(name, state, period, periods)
+
+
+class FakeCloudWatchGateway:
+    """
+    In-memory ``CloudWatchGateway``.
+
+    Each reading is a list of alarms or an exception to raise. Readings are served
+    in order and the last one repeats; with none, the answer is ``[]``.
+    """
+
+    def __init__(self, *readings: list[AliasAlarm] | Exception) -> None:
+        self._readings = list(readings)
+        #: The ``function_name`` of every ``alias_alarms`` call.
+        self.calls: list[str] = []
+
+    def alias_alarms(self, function_name: str) -> list[AliasAlarm]:
+        self.calls.append(function_name)
+        if not self._readings:
+            return []
+        reading = (
+            self._readings.pop(0) if len(self._readings) > 1 else self._readings[0]
+        )
+        if isinstance(reading, Exception):
+            raise reading
+        return reading
