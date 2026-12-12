@@ -69,6 +69,52 @@ an update that carries a binding. It allows up to 900 one-second polls by defaul
 set ``LAMBWRIGHT_VPC_WAIT_ATTEMPTS`` to change that ceiling. Later updates, including
 resending the same binding and unbinding, take a few seconds.
 
+Why was my gradual Promote refused?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+A gradual Promote (``--steps 10,50,100``) reads the CloudWatch alarms on the ``live`` Alias,
+and it will not start unless they can protect the Promote. Nothing has moved when it is
+refused. The command exits 2 and the message names the Function and every problem that
+applies. There are four causes.
+
+*No alarms found.* Lambwright looks for alarms on ``AWS/Lambda`` ``Errors``, ``Throttles``
+or ``Duration`` with exactly the dimensions ``FunctionName=<function>`` and
+``Resource=<function>:live``. Add at least one such alarm in Terraform. Composite alarms and
+metric-math alarms that do not name the metric directly are not found.
+
+*An alarm is already in ALARM.* A gradual Promote does not start on a red Alias. Find out why
+the alarm is firing. If you are shipping a fix and need to go now, release without
+``--steps``, which is an instant Promote that reads no alarms.
+
+*The interval is too short.* ``--interval`` must be at least the alarm's ``Period`` times
+``EvaluationPeriods``, or the alarm cannot report on a Step's traffic in time. The message
+gives the smallest value that works, for example ``use --interval 180 or longer``. Use that
+or more; a margin of a minute or two is wise. The default is 300 seconds.
+
+*CloudWatch cannot be read.* The message gives the AWS error. The role that runs lambwright
+needs ``cloudwatch:DescribeAlarmsForMetric`` with ``Resource: "*"``. See
+:doc:`/overview/alias_alarms`.
+
+There is no ``--skip-alarms``. The way to skip the check is to leave out ``--steps``.
+
+What happens when an alarm fires during a gradual Promote?
+^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+After each partial Step lambwright waits ``--interval`` and reads the alarms. If one is in
+``ALARM``, it Demotes ``live`` to the Version ``live`` had before the Promote began, reads
+the Alias back to confirm, and exits 1 with a message that names the alarms and the
+Version restored. It does the same if CloudWatch cannot be read, if the alarms have gone, or
+if anything else fails after traffic was split. Nothing else needs to be done to restore
+service.
+
+If the Demote itself fails, the message says that ``live`` may still send part of its
+traffic to the new Version, and ends with the ``lambwright demote`` command to run. Run it.
+If someone else changed ``live`` during the Promote, lambwright stops with exit 4 and
+changes nothing, so as not to overwrite their change.
+
+A check that finds no alarm firing does not prove the new Version is healthy. See the known
+limits in :doc:`/overview/alias_alarms`.
+
 Output and Formatting Issues
 ----------------------------
 

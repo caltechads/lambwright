@@ -1,0 +1,922 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Gradual
+Promote reads Alias alarms and Demotes: Implementation Plan</title>
+<style>
+:root{--fg:#1d2330;--mut:#5b6577;--bg:#fbfbfd;--card:#fff;--line:#e2e5ee;--acc:#2f5bea;--code:#f3f4f9}
+@media(prefers-color-scheme:dark){:root{--fg:#e6e9f2;--mut:#9aa3b5;--bg:#12151c;--card:#181c25;--line:#2a3040;--acc:#7c9cff;--code:#1e2330}}
+body{margin:0;font:16px/1.55 system-ui,sans-serif;color:var(--fg);background:var(--bg);display:flex}
+nav{position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto;width:270px;flex:none;padding:20px 14px;border-right:1px solid var(--line);font-size:14px}
+nav a{display:block;color:var(--mut);text-decoration:none;padding:4px 6px;border-radius:6px}
+nav a:hover{background:var(--code);color:var(--fg)}
+main{max-width:900px;padding:32px 40px 80px}
+h1{font-size:28px} h2{margin-top:2em;border-bottom:1px solid var(--line);padding-bottom:.2em}
+h3{margin-top:2.4em;padding:10px 14px;background:var(--card);border:1px solid var(--line);border-left:4px solid var(--acc);border-radius:8px}
+code{background:var(--code);padding:1px 5px;border-radius:4px;font-size:.9em}
+pre{background:var(--code);padding:12px;border-radius:8px;overflow:auto} pre code{background:none;padding:0}
+blockquote{margin:1em 0;padding:.4em 1em;border-left:4px solid var(--line);color:var(--mut)}
+li.step{list-style:none;margin-left:-1.2em} li.step input{margin-right:.5em}
+hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+@media(max-width:900px){nav{display:none}main{padding:20px}}
+</style></head><body><nav><strong>Tasks</strong><a href="#task-1-botocraft-floor-exceptions-cloudwatch-gateway">Task 1:
+botocraft floor, exceptions, CloudWatch gateway</a><a href="#task-2-aliasalarmguard-and-the-preflight-problems">Task 2:
+<code>AliasAlarmGuard</code> and the Preflight problems</a><a href="#task-3-gradualpromote-execution-object">Task 3:
+<code>GradualPromote</code> execution object</a><a href="#task-4-wire-releaseservice-preflight-instant-paths-handoff">Task
+4: Wire <code>ReleaseService</code> (Preflight, instant paths,
+handoff)</a><a href="#task-5-cli-gateway-default-interval-demote-hint-exit-codes">Task
+5: CLI (gateway, default interval, demote hint, exit codes)</a><a href="#task-6-documentation">Task 6: Documentation</a><a href="#task-7-quality-gate-graph-evidence">Task 7: Quality gate, graph,
+evidence</a></nav><main><h1
+id="gradual-promote-reads-alias-alarms-and-demotes-implementation-plan">Gradual
+Promote reads Alias alarms and Demotes: Implementation Plan</h1>
+<blockquote>
+<p><strong>For agentic workers:</strong> REQUIRED SUB-SKILL: Use
+superpowers:subagent-driven-development (recommended) or
+superpowers:executing-plans to implement this plan task-by-task. Steps
+use checkbox (<code>- [ ]</code>) syntax for tracking.</p>
+</blockquote>
+<p><strong>Goal:</strong> A gradual Promote
+(<code>promote --steps</code>, <code>release --steps</code>) reads the
+Alias-scoped CloudWatch alarms before and between Steps and Demotes
+<code>live</code> to the Version it had before the Promote if one
+fires.</p>
+<p><strong>Architecture:</strong> CloudWatch is reached through a new
+<code>CloudWatchGateway</code> protocol (botocraft 0.37.5
+<code>MetricAlarm.objects.list_for_metric</code>). A stateless
+<code>AliasAlarmGuard</code> discovers alarms and builds the Preflight
+problems. A per-run <code>GradualPromote</code> execution object owns
+the recorded prior Version, the Step loop, the Alias-changed check and
+the Demote. <code>ReleaseService.promote</code> stays a thin entry point
+that validates, takes the instant path, or hands off.</p>
+<p><strong>Tech Stack:</strong> Python 3.11+
+(<code>requires-python</code>), botocraft &gt;= 0.37.5, click, pytest,
+ruff, mypy.</p>
+<p><strong>Spec:</strong>
+<code>doc/source/adr/0010-gradual-promote-reads-alias-alarms-and-demotes.rst</code>
+(ADR 0010, accepted). Read it first; the message texts and the exit
+codes in it are the contract. <code>docs/spec/v1.md</code> is updated by
+Task 6.</p>
+<h2 id="global-constraints">Global Constraints</h2>
+<ul>
+<li>Use <code>.venv/bin/python</code>, <code>.venv/bin/pytest</code>,
+<code>.venv/bin/ruff</code>, <code>.venv/bin/mypy</code>. Add packages
+with <code>uv add</code>.</li>
+<li>Only <code>lambwright/services/gateway.py</code> touches
+botocraft/boto3/botocore. No raw boto3.</li>
+<li>Data classes: frozen dataclass in the gateway module, as
+<code>AliasState</code> is. Settings: none needed.</li>
+<li>Business logic in <code>lambwright/services/</code>; CLI in
+<code>lambwright/cli/</code> has no business logic.</li>
+<li>Methods and functions are 60 lines or fewer. One responsibility per
+class. Constructor injection.</li>
+<li>Docstring contract (Napoleon): class docstring with
+<code>Args:</code> for constructor arguments; <code>#:</code> comments
+on class and instance attributes and module globals; only applicable
+<code>Raises:</code>/<code>Returns:</code> sections.</li>
+<li>IAM: the only new action is
+<code>cloudwatch:DescribeAlarmsForMetric</code>,
+<code>Resource: "*"</code>.</li>
+<li>Namespace <code>AWS/Lambda</code>; metrics <code>Errors</code>,
+<code>Throttles</code>, <code>Duration</code>; dimensions exactly
+<code>FunctionName=&lt;fn&gt;</code> and
+<code>Resource=&lt;fn&gt;:live</code>.</li>
+<li>The word is <strong>Demote</strong>, never "rollback", in code,
+messages and docs.</li>
+<li>No <code>--skip-alarms</code>. Do not bump the version or run
+bump-my-version. The changelog entry goes under the already-open
+heading.</li>
+<li>Instant Promote (no <code>--steps</code>, or
+<code>--steps 100</code>), <code>release --no-promote</code> and
+<code>demote</code> make zero CloudWatch calls.</li>
+<li>Default <code>--interval</code> becomes 300 on <code>promote</code>
+and <code>release</code>.</li>
+<li>Commit subjects use <code>FEAT:</code>, <code>FIX:</code>,
+<code>CHORE:</code>, <code>DOCS:</code>, <code>TEST:</code>. Do not push
+or merge.</li>
+<li>At the end of every task run <code>.venv/bin/ruff check</code> and
+<code>ruff format --check</code> on the touched files and
+<code>.venv/bin/mypy</code> on <code>lambwright</code>, and fix what
+they report before the commit. <code>GradualPromote.__init__</code> and
+<code>_context</code> take more than five parameters: add
+<code># noqa: PLR0913, PLR0917</code>, as the existing code does. A
+deliberate <code>except Exception</code> that converts a failed Demote
+carries <code># noqa: BLE001</code>.</li>
+<li>Code must run on the lowest supported Python, 3.11: no
+<code>int.is_integer()</code> (3.12+). Modules start with
+<code>from __future__ import annotations</code>.</li>
+<li>After the last task: <code>make napoleon-gate</code>,
+<code>graphify update .</code>.</li>
+</ul>
+<h2 id="review-focus">Review Focus</h2>
+<p>Failure modes the ADR implies that no happy-path task would catch.
+Each has a test in the task named.</p>
+<ol type="1">
+<li><code>--steps 50,100</code> (exactly one partial Step): one alarm
+read between Steps and none after the final move. Task 3.</li>
+<li>An alarm with <code>period=None</code> or
+<code>evaluation_periods=None</code> (the API can omit them) must not
+crash the interval rule; it counts as a zero-length window. Task 2.</li>
+<li><code>Alias</code> weights read back as floats (<code>0.07</code>,
+<code>0.1</code>) must compare equal to what was written, or every Step
+would look like a foreign change. Task 3.</li>
+<li><code>--interval 300.0</code> / <code>--interval 0.5</code> print as
+<code>300</code> / <code>0.5</code> in the Preflight text. Task 2.</li>
+<li>Ctrl-C during the interval sleep Demotes and then re-raises
+<code>KeyboardInterrupt</code>, not a lambwright error. Task 3.</li>
+</ol>
+<hr />
+<h3 id="task-1-botocraft-floor-exceptions-cloudwatch-gateway">Task 1:
+botocraft floor, exceptions, CloudWatch gateway</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Modify: <code>pyproject.toml:27</code>
+(<code>botocraft&gt;=0.37.5</code>), <code>uv.lock</code></li>
+<li>Modify: <code>lambwright/exc.py</code></li>
+<li>Modify: <code>lambwright/services/gateway.py</code> (add after
+<code>BotocraftEcrGateway</code>)</li>
+<li>Modify: <code>tests/fakes.py</code></li>
+<li>Create: <code>tests/test_cloudwatch_gateway.py</code></li>
+</ul>
+<p><strong>Interfaces:</strong></p>
+<ul>
+<li>Produces, in <code>lambwright/exc.py</code>:
+<ul>
+<li><code>class AlarmReadError(LambwrightError)</code>:
+<code>__init__(self, code: str, message: str)</code>; attributes
+<code>code</code>, <code>message</code>;
+<code>str(exc) == f"{code}: {message}"</code>.</li>
+<li><code>class PromoteStoppedError(ReleaseError)</code>:
+<code>__init__(self, text: str, *, function: str, cause: str, pct: int, new: str, prior: str, demote_failed: bool)</code>;
+<code>str(exc) == text</code>; the keyword arguments are stored as
+attributes of the same names.</li>
+</ul></li>
+<li>Produces, in <code>lambwright/services/gateway.py</code>:
+<ul>
+<li><code>@dataclass(frozen=True) class AliasAlarm</code>:
+<code>name: str</code>, <code>state: str</code> (<code>OK</code>,
+<code>ALARM</code> or <code>INSUFFICIENT_DATA</code>),
+<code>period: int | None</code>,
+<code>evaluation_periods: int | None</code>; property
+<code>window -&gt; int</code> =
+<code>(period or 0) * (evaluation_periods or 0)</code>.</li>
+<li><code>class CloudWatchGateway(Protocol)</code>:
+<code>alias_alarms(self, function_name: str) -&gt; list[AliasAlarm]</code>.</li>
+<li><code>class BotocraftCloudWatchGateway(profile: str, region: str)</code>:
+implements <code>alias_alarms</code>. The constructor stores only
+<code>profile</code> and <code>region</code> and sets
+<code>self._alarms = None</code>. The first <code>alias_alarms</code>
+call builds
+<code>boto3.Session(profile_name=..., region_name=...)</code> and
+<code>MetricAlarm.objects.using(session)</code>. This matters:
+<code>boto3.Session(profile_name=...)</code> raises
+<code>ProfileNotFound</code> at construction when the profile is
+missing, and the CLI builds this gateway for every <code>release</code>
+and <code>promote</code>, including in tests that have no AWS
+profile.</li>
+<li>Mapping from botocraft's optional fields:
+<code>name=str(a.AlarmName or "")</code>,
+<code>state=a.StateValue or "INSUFFICIENT_DATA"</code>,
+<code>period=a.Period</code>,
+<code>evaluation_periods=a.EvaluationPeriods</code>.</li>
+</ul></li>
+<li>Produces, in <code>tests/fakes.py</code>:
+<ul>
+<li><code>alarm(name="x-errors", state="OK", period=60, periods=1) -&gt; AliasAlarm</code>
+(<code>period=None</code> and <code>periods=None</code> are
+allowed).</li>
+<li><code>FakeCloudWatchGateway(*readings)</code>: each reading is a
+<code>list[AliasAlarm]</code> or an <code>Exception</code> to raise;
+reads are served in order and the last one repeats; with no readings it
+returns <code>[]</code>. Attribute <code>calls: list[str]</code> records
+each <code>function_name</code> before it returns or raises.</li>
+</ul></li>
+</ul>
+<ul class="task-list">
+<li><label><input type="checkbox" /><strong>Step 1: Raise the
+floor</strong></label></li>
+</ul>
+<p>Run: <code>uv add "botocraft&gt;=0.37.5" --refresh</code>. Expected:
+<code>pyproject.toml</code> shows <code>botocraft&gt;=0.37.5</code> and
+<code>uv.lock</code> resolves 0.37.5 (without <code>--refresh</code>,
+uv's cached index page hides 0.37.5). Run
+<code>.venv/bin/python -c "from botocraft.services.cloudwatch import MetricAlarmManager as M; print(M.list_for_metric)"</code>.
+Expected: prints the function.</p>
+<ul class="task-list">
+<li><p><label><input type="checkbox" /><strong>Step 2: Write the failing
+gateway tests</strong> in <code>tests/test_cloudwatch_gateway.py</code>.
+Build the gateway, then replace its manager with a stub
+(<code>gw._alarms = Stub</code>) exposing
+<code>list_for_metric(MetricName, Namespace, *, Dimensions)</code>.</label></p>
+<ul>
+<li><code>test_alias_alarms_asks_for_each_metric_with_exact_dimensions</code>:
+stub records calls; assert the three <code>MetricName</code> values are
+<code>Errors</code>, <code>Throttles</code>, <code>Duration</code> (in
+that order), <code>Namespace == "AWS/Lambda"</code>, and every call's
+dimensions are
+<code>[("FunctionName", "p-hello-test"), ("Resource", "p-hello-test:live")]</code>
+in that order.</li>
+<li><code>test_alias_alarms_merges_by_name_and_maps_fields</code>: stub
+returns the same alarm name for two metrics plus one other; result has
+two <code>AliasAlarm</code>, sorted by name, with <code>state</code>,
+<code>period</code>, <code>evaluation_periods</code> copied from
+<code>StateValue</code>, <code>Period</code>,
+<code>EvaluationPeriods</code>.</li>
+<li><code>test_alias_alarms_returns_empty_when_none</code>.</li>
+<li><code>test_botocore_error_becomes_alarm_read_error</code>: stub
+raises <code>botocore.exceptions.NoCredentialsError()</code>; assert
+<code>AlarmReadError</code> with
+<code>code == "NoCredentialsError"</code> and <code>message</code> equal
+to <code>str(exc)</code>.</li>
+<li><code>test_client_error_becomes_alarm_read_error</code>: stub raises
+<code>botocore.exceptions.ClientError({"Error": {"Code": "AccessDenied", "Message": "nope"}}, "DescribeAlarmsForMetric")</code>;
+assert <code>AlarmReadError</code> with
+<code>code == "AccessDenied"</code>,
+<code>message == "nope"</code>.</li>
+<li><code>test_construction_builds_no_session</code>: constructing
+<code>BotocraftCloudWatchGateway("no-such-profile", "us-west-2")</code>
+does not raise and leaves <code>gw._alarms is None</code>.</li>
+<li>exceptions: <code>test_alarm_read_error_str</code>,
+<code>test_promote_stopped_error_is_release_error_with_fields</code>.</li>
+</ul></li>
+<li><p><label><input type="checkbox" /><strong>Step 3: Run to verify
+failure.</strong> Run:
+<code>.venv/bin/pytest tests/test_cloudwatch_gateway.py -v</code>.
+Expected: FAIL (ImportError for
+<code>AliasAlarm</code>).</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 4:
+Implement</strong> the exceptions, <code>AliasAlarm</code>,
+<code>CloudWatchGateway</code> and
+<code>BotocraftCloudWatchGateway</code> as specified above. Botocraft's
+<code>Dimensions</code> argument is a list of
+<code>CloudWatchDimension</code> (from
+<code>botocraft.services.cloudwatch</code>). Catch
+<code>botocore.exceptions.ClientError</code> (code and message from
+<code>response["Error"]</code>) and
+<code>botocore.exceptions.BotoCoreError</code> (code
+<code>type(exc).__name__</code>, message <code>str(exc)</code>), because
+an expired SSO token or missing credentials raise the latter and must
+reach Preflight as exit 2. The docstring states the IAM action
+<code>cloudwatch:DescribeAlarmsForMetric</code>, that only metric alarms
+are found, and that the dimension match is exact. Add the fake and
+helper to <code>tests/fakes.py</code>.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 5: Run to verify it
+passes.</strong> Run:
+<code>.venv/bin/pytest tests/test_cloudwatch_gateway.py -v</code>.
+Expected: all PASS.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 6:
+Commit</strong></label></p></li>
+</ul>
+<pre class="bash"><code>git add pyproject.toml uv.lock lambwright/exc.py lambwright/services/gateway.py tests/fakes.py tests/test_cloudwatch_gateway.py
+git commit -m &quot;FEAT: CloudWatch gateway for Alias alarms (botocraft 0.37.5)&quot;</code></pre>
+<hr />
+<h3 id="task-2-aliasalarmguard-and-the-preflight-problems">Task 2:
+<code>AliasAlarmGuard</code> and the Preflight problems</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Create: <code>lambwright/services/alias_alarms.py</code></li>
+<li>Create: <code>tests/test_alias_alarms.py</code></li>
+</ul>
+<p><strong>Interfaces:</strong></p>
+<ul>
+<li>Consumes: <code>CloudWatchGateway</code>, <code>AliasAlarm</code>,
+<code>AlarmReadError</code> (Task 1);
+<code>FakeCloudWatchGateway</code>, <code>alarm</code> (Task 1).</li>
+<li>Produces:
+<ul>
+<li><code>def format_number(value: float) -&gt; str</code>: whole values
+print without a decimal point (<code>300.0</code> and <code>300</code>
+-&gt; <code>"300"</code>), others keep theirs (<code>0.5</code> -&gt;
+<code>"0.5"</code>). Use <code>float(value).is_integer()</code> then
+<code>str(int(value))</code>, because <code>int.is_integer</code> does
+not exist before Python 3.12. Task 3 reuses it for percentages.</li>
+<li><code>class AliasAlarmGuard(gateway: CloudWatchGateway)</code>:
+<ul>
+<li><code>preflight(self, function_name: str, interval: float) -&gt; list[str]</code>:
+the problem texts of ADR 0010 "Messages", in this order, or
+<code>[]</code>. If the read raises <code>AlarmReadError</code>, the
+only problem is the unreadable one.</li>
+<li><code>read(self, function_name: str) -&gt; list[AliasAlarm]</code>:
+one discovery; lets <code>AlarmReadError</code> through.</li>
+<li><code>@staticmethod fired(alarms: list[AliasAlarm]) -&gt; list[str]</code>:
+sorted names of alarms whose state is <code>ALARM</code>.</li>
+</ul></li>
+</ul></li>
+</ul>
+<p>Problem texts are copied from ADR 0010 verbatim, with
+<code>{interval}</code> and <code>{minimum}</code> through
+<code>format_number</code>. Alarms whose window is longer than
+<code>interval</code> are listed sorted by name as
+<code>alarm {name} ({period}s x {periods} = {window}s)</code> clauses
+joined by <code>, </code>, after <code>the window of </code> and before
+<code>, so it cannot see a Step's traffic; use --interval {minimum} or longer</code>;
+<code>{minimum}</code> is the largest window. One alarm gives
+<code>--interval 60s is shorter than the window of alarm x-errors (60s x 3 = 180s), so it cannot see a Step's traffic; use --interval 180 or longer</code>.</p>
+<ul class="task-list">
+<li><p><label><input type="checkbox" /><strong>Step 1: Write the failing
+tests</strong> in <code>tests/test_alias_alarms.py</code>, asserting
+exact strings:</label></p>
+<ul>
+<li><code>test_no_alarms_found</code>: gateway reading <code>[]</code>
+gives
+<code>["no alarms found for alias live, so a gradual Promote has no safety net (looked for AWS/Lambda Errors, Throttles and Duration with FunctionName=p-hello-test and Resource=p-hello-test:live)"]</code>.</li>
+<li><code>test_already_in_alarm_names_sorted</code>: two ALARM alarms
+<code>b-errors</code>, <code>a-errors</code> give
+<code>alias live is already in ALARM (a-errors, b-errors), so a gradual Promote will not start</code>.</li>
+<li><code>test_ok_and_insufficient_data_are_clean</code>: one alarm
+<code>OK</code> and one <code>INSUFFICIENT_DATA</code>, both of window
+60, <code>interval=300</code>: <code>[]</code> problems.</li>
+<li><code>test_interval_shorter_than_window</code>: alarm
+<code>x-errors</code> period 60, periods 3, <code>interval=60</code>
+gives the third problem with <code>180s</code>,
+<code>--interval 180 or longer</code>.</li>
+<li><code>test_interval_equal_to_window_is_allowed</code>.</li>
+<li><code>test_two_short_alarms_list_both_and_use_largest_window</code>:
+alarms <code>b-errors</code> (300 x 1) and <code>a-errors</code> (60 x
+3) with <code>interval=60</code> give exactly
+<code>--interval 60s is shorter than the window of alarm a-errors (60s x 3 = 180s), alarm b-errors (300s x 1 = 300s), so it cannot see a Step's traffic; use --interval 300 or longer</code>.</li>
+<li><code>test_interval_prints_whole_seconds</code>
+(<code>interval=300.0</code> against a window of 900 prints
+<code>--interval 300s is shorter ... use --interval 900 or longer</code>,
+never <code>300.0</code>) and
+<code>test_fractional_interval_keeps_decimals</code>
+(<code>0.5</code>).</li>
+<li><code>test_missing_period_counts_as_zero_window</code> (Review Focus
+2): <code>period=None</code> never refuses.</li>
+<li><code>test_all_problems_reported_together</code>: an alarm already
+in ALARM with a long window gives both problems, in the ADR order (ALARM
+before interval).</li>
+<li><code>test_unreadable_is_the_only_problem</code>: gateway raises
+<code>AlarmReadError("AccessDenied", "no")</code> gives
+<code>["cannot read the alarms for alias live (AccessDenied: no); needs cloudwatch:DescribeAlarmsForMetric"]</code>.</li>
+<li><code>test_read_lets_alarm_read_error_through</code>;
+<code>test_fired_sorted</code>.</li>
+</ul></li>
+<li><p><label><input type="checkbox" /><strong>Step 2: Run to verify
+failure.</strong> Run:
+<code>.venv/bin/pytest tests/test_alias_alarms.py -v</code>. Expected:
+FAIL (module missing).</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 3:
+Implement</strong> <code>lambwright/services/alias_alarms.py</code> as
+specified. Stateless; one private method per problem.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 4: Run to verify it
+passes.</strong> Run:
+<code>.venv/bin/pytest tests/test_alias_alarms.py -v</code>. Expected:
+all PASS.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 5:
+Commit</strong></label></p></li>
+</ul>
+<pre class="bash"><code>git add lambwright/services/alias_alarms.py tests/test_alias_alarms.py
+git commit -m &quot;FEAT: AliasAlarmGuard builds the gradual-Promote Preflight problems&quot;</code></pre>
+<hr />
+<h3 id="task-3-gradualpromote-execution-object">Task 3:
+<code>GradualPromote</code> execution object</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Create: <code>lambwright/services/gradual_promote.py</code></li>
+<li>Create: <code>tests/test_gradual_promote.py</code></li>
+<li>Modify: <code>tests/fakes.py</code> (receives
+<code>FakeGateway</code>), <code>tests/test_release_service.py</code>
+(imports it)</li>
+</ul>
+<p><strong>Interfaces:</strong></p>
+<ul>
+<li>Consumes: <code>LambdaGateway</code> (<code>get_alias</code>,
+<code>set_alias</code>), <code>AliasAlarmGuard</code>,
+<code>PromoteStoppedError</code>, <code>AlarmReadError</code>,
+<code>ConflictError</code>, <code>AliasState</code>,
+<code>format_number</code> (Task 2).</li>
+<li>Produces: <code>class GradualPromote</code>:
+<ul>
+<li><code>__init__(self, gateway: LambdaGateway, guard: AliasAlarmGuard, *, function_name: str, version: str, prior: str, steps: list[int], interval: float, say: Callable[[str], None], sleep: Callable[[float], None])</code>.
+<code>steps</code> is already validated and has more than one
+entry.</li>
+<li><code>run(self) -&gt; None</code>.</li>
+</ul></li>
+</ul>
+<p><strong>Behavior of <code>run()</code></strong> (ADR 0010; each
+numbered item is a method of at most 60 lines):</p>
+<ol type="1">
+<li>For each <code>pct</code> in <code>steps[:-1]</code>:
+<code>set_alias(fn, "live", prior, {version: pct / 100})</code>; say
+<code>{fn}: {pct}% -&gt; {version}</code>; <code>sleep(interval)</code>;
+then the Alias-changed check; then the alarm read. The
+<strong>first</strong> <code>set_alias</code> is outside the
+<code>try</code> of item 7: if it raises, nothing is known to have
+moved, the original error propagates and no Demote is attempted.</li>
+<li>The Alias-changed check reads <code>get_alias</code>; it differs
+when the primary Version is not <code>prior</code> or the routing keys
+are not exactly <code>{version}</code> or the weight is not
+<code>math.isclose(weight, pct / 100, abs_tol=1e-9)</code>. On a
+difference raise <code>ConflictError</code> with the ADR text
+<code>{fn}: live was changed during the Promote, so it was not demoted; expected version {prior} sending {pct}% to version {new}, found version {found} {routing}</code>;
+do not Demote. Example:
+<code>p-hello-test: live was changed during the Promote, so it was not demoted; expected version 2 sending 10% to version 4, found version 3 with no routing</code>.</li>
+<li>The alarm read uses <code>guard.read</code>. <code>fired</code>
+non-empty: stop with cause
+<code>alarm fired at {pct}% of version {new}: {names}</code>.
+<code>AlarmReadError</code>: cause
+<code>could not read the alarms at {pct}% of version {new} ({code}: {message})</code>.
+Empty list: cause
+<code>no alarms found for alias live at {pct}% of version {new}</code>.
+All OK or INSUFFICIENT_DATA: say <code>{fn}: alarms OK at {pct}%</code>
+and continue.</li>
+<li>Stop = Demote then raise <code>PromoteStoppedError</code>. Message
+on success: <code>{fn}: {cause}; demoted live to version {prior}</code>.
+The progress line <code>{fn}: demoting live to version {prior}</code> is
+said by <code>_demote</code> itself, so every Demote path says it.</li>
+<li>Demote = <code>set_alias(fn, "live", prior)</code> then
+<code>get_alias</code>; success needs primary <code>prior</code> and
+empty routing. Otherwise, or if either call raises an
+<code>Exception</code>, the Demote failed: raise
+<code>PromoteStoppedError</code> with <code>demote_failed=True</code>
+and text
+<code>{fn}: {cause}, and demoting live to version {prior} failed ({detail}); live may still send {pct}% of traffic to version {new}</code>,
+chained <code>from</code> the original exception when there is one. A
+non-<code>Exception</code> <code>BaseException</code> raised inside the
+Demote (a second Ctrl-C) propagates as it is; the Demote is not
+re-entered. <code>{detail}</code> is <code>{Code}: {Message}</code> when
+the exception has <code>response["Error"]</code> (read with
+<code>getattr</code>, so the service never imports botocore), else
+<code>{TypeName}: {text}</code>; for a read-back mismatch it is
+<code>live is still version {found} {routing}</code>. For an unexpected
+exception the <code>{cause}</code> is <code>str(exc)</code>, or its
+class name when that is empty.</li>
+<li>After the final <code>steps[-1]</code> move:
+<code>set_alias(fn, "live", version)</code>; say
+<code>{fn}: live -&gt; {version}</code>; <strong>no alarm
+read</strong>.</li>
+<li>One <code>try</code> wraps everything after the first split's write,
+up to and including the final <code>set_alias</code> (the final
+<code>say</code> is after it, so a failing progress callback never
+Demotes a finished Promote). Any <code>BaseException</code> in it, other
+than the <code>ConflictError</code> of item 2 and the
+<code>PromoteStoppedError</code> of item 4, Demotes (item 5, cause as
+above) and then re-raises the original exception unchanged.
+<code>{routing}</code> is <code>with no routing</code>, or one
+<code>sending {w}% to version {v}</code> per entry sorted by version and
+joined with <code>, </code>; <code>{w}</code> is
+<code>format_number(round(weight * 100, 2))</code>, so <code>0.07</code>
+prints <code>7</code>.</li>
+</ol>
+<p>All tests construct <code>GradualPromote</code> directly over
+<code>FakeGateway</code>, <code>FakeCloudWatchGateway</code> and a
+recording <code>sleep</code>. First move the existing
+<code>FakeGateway</code> class unchanged from
+<code>tests/test_release_service.py</code> into
+<code>tests/fakes.py</code> and import it back (it already records alias
+writes in <code>calls</code> and serves them from
+<code>get_alias</code>); tests inject faults by assigning to instance
+attributes, for example <code>gw.set_alias = raiser</code>. Live starts
+at version <code>"2"</code> (prior), new Version <code>"4"</code>, with
+a stray Version <code>"3"</code> that lambwright did not publish.</p>
+<ul class="task-list">
+<li><p><label><input type="checkbox" /><strong>Step 1: Write the failing
+tests</strong> in
+<code>tests/test_gradual_promote.py</code>:</label></p>
+<ul>
+<li><code>test_all_ok_moves_through_every_step</code>: steps
+<code>[10, 50, 100]</code>, readings all <code>[alarm()]</code>;
+<code>gw.calls</code> alias writes are
+<code>("alias","2",{"4":0.1})</code>,
+<code>("alias","2",{"4":0.5})</code>, <code>("alias","4",None)</code>;
+sleeps are <code>[interval, interval]</code>; CloudWatch
+<code>calls</code> length is 2 (no read after the final move); progress
+has <code>p-hello-test: alarms OK at 10%</code> and
+<code>... at 50%</code>.</li>
+<li><code>test_single_partial_step_reads_once</code> (Review Focus 1):
+steps <code>[50, 100]</code>, one CloudWatch read.</li>
+<li><code>test_mixed_ok_and_insufficient_data_continue</code>: readings
+<code>[alarm("a-errors","OK"), alarm("b-throttles","INSUFFICIENT_DATA")]</code>
+at every Step; the Promote completes.</li>
+<li><code>test_alarm_at_step_one_demotes_to_prior</code>: reading
+<code>[alarm("x-errors", "ALARM")]</code> at 10%; raises
+<code>PromoteStoppedError</code>;
+<code>str(exc) == "p-hello-test: alarm fired at 10% of version 4: x-errors; demoted live to version 2"</code>;
+final <code>gw.alias == AliasState("2")</code>; the last alias write is
+<code>("alias", "2", None)</code>; fields <code>pct == 10</code>,
+<code>new == "4"</code>, <code>prior == "2"</code>,
+<code>demote_failed is False</code>.</li>
+<li><code>test_alarm_at_last_non_final_step</code>: steps
+<code>[10, 50, 100]</code>, OK then ALARM; message says
+<code>50%</code>; no write to 100 ever.</li>
+<li><code>test_restore_uses_recorded_prior_not_highest_below_live</code>:
+set <code>gw.versions = ["1","2","3","4"]</code> and
+<code>gw.list_versions = lambda n: (_ for _ in ()).throw(AssertionError("list_versions must not be called"))</code>;
+the Demote goes to <code>"2"</code>, never <code>"3"</code> (assert on
+<code>("alias", "2", None)</code>).</li>
+<li><code>test_multiple_alarms_listed_sorted</code>.</li>
+<li><code>test_alarms_vanishing_mid_promote_fail_closed</code>: first
+read <code>[alarm()]</code>, second <code>[]</code>; message
+<code>... no alarms found for alias live at 50% of version 4; demoted live to version 2</code>.</li>
+<li><code>test_unreadable_mid_promote_fails_closed</code>: reading
+raises <code>AlarmReadError("AccessDenied","no")</code>; message
+<code>p-hello-test: could not read the alarms at 10% of version 4 (AccessDenied: no); demoted live to version 2</code>.</li>
+<li><code>test_changed_alias_stops_without_writing</code> (exit 4
+contract): the fake's alias is set to <code>AliasState("3")</code>
+during the sleep; <code>ConflictError</code> with the ADR text;
+<code>gw.calls</code> shows no write after the split; CloudWatch not
+read.</li>
+<li><code>test_changed_routing_is_detected</code>.</li>
+<li><code>test_float_weights_compare_with_tolerance</code> (Review Focus
+3): steps <code>[7, 100]</code>; the fake serves
+<code>AliasState("2", {"4": 0.07 + 1e-12})</code>; no
+<code>ConflictError</code>. And
+<code>test_wrong_weight_or_wrong_version_is_a_change</code>: weight
+<code>0.2</code> at 10%, and a routing key <code>"5"</code>, each raise
+<code>ConflictError</code>.</li>
+<li><code>test_first_split_failure_does_not_demote</code>: the first
+<code>set_alias</code> raises <code>RuntimeError("boom")</code>; it
+propagates; <code>gw.calls</code> has no write and
+<code>PromoteStoppedError</code> is never raised.</li>
+<li><code>test_failing_progress_after_final_move_does_not_demote</code>:
+<code>say</code> raises on the line
+<code>p-hello-test: live -&gt; 4</code>;
+<code>gw.alias.version == "4"</code> afterwards.</li>
+<li><code>test_non_aws_demote_error_renders_type_and_text</code>: the
+Demote's <code>set_alias</code> raises
+<code>RuntimeError("boom")</code>; text contains
+<code>(RuntimeError: boom)</code>; <code>exc.__cause__</code> is the
+original stop cause when there was one.</li>
+<li><code>test_lambda_error_on_next_step_demotes_and_reraises</code>:
+<code>set_alias</code> raises <code>RuntimeError("boom")</code> on the
+second split; the same <code>RuntimeError</code> propagates; live ends
+at prior.</li>
+<li><code>test_keyboard_interrupt_during_sleep_demotes_and_reraises</code>
+(Review Focus 5): <code>sleep</code> raises
+<code>KeyboardInterrupt</code>; Demote done;
+<code>KeyboardInterrupt</code> propagates.</li>
+<li><code>test_failure_of_final_move_demotes</code>.</li>
+<li><code>test_demote_read_back_mismatch_reports_failure</code>: after
+the Demote write the fake still reports
+<code>AliasState("2", {"4": 0.1})</code>;
+<code>demote_failed is True</code>; text ends
+<code>and demoting live to version 2 failed (live is still version 2 sending 10% to version 4); live may still send 10% of traffic to version 4</code>.</li>
+<li><code>test_demote_call_error_reports_failure</code>: the Demote's
+<code>set_alias</code> raises
+<code>botocore.exceptions.ClientError({"Error": {"Code": "AccessDenied", "Message": "no"}}, "UpdateAlias")</code>;
+text contains <code>(AccessDenied: no)</code>.</li>
+<li><code>test_progress_lines_on_stop</code>:
+<code>p-hello-test: demoting live to version 2</code> is said before the
+Demote, also on the Lambda-error path.</li>
+</ul></li>
+<li><p><label><input type="checkbox" /><strong>Step 2: Run to verify
+failure.</strong> Run:
+<code>.venv/bin/pytest tests/test_gradual_promote.py -v</code>.
+Expected: FAIL (module missing).</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 3:
+Implement</strong> <code>GradualPromote</code> per the behavior list.
+<code>run()</code> is the only public method; private methods
+<code>_split</code>, <code>_assert_unchanged</code>,
+<code>_check_alarms</code>, <code>_stop</code>, <code>_demote</code>,
+<code>_describe_alias</code>, <code>_aws_detail</code>. Raise
+<code>ConflictError</code> directly and let an
+<code>except (ConflictError, PromoteStoppedError): raise</code> clause
+come before the <code>except BaseException</code> clause. Because
+<code>_demote</code> is called from the handler, an exception inside it
+does not re-enter the <code>try</code>.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 4: Run to verify it
+passes.</strong> Run:
+<code>.venv/bin/pytest tests/test_gradual_promote.py -v</code>.
+Expected: all PASS.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 5:
+Commit</strong></label></p></li>
+</ul>
+<pre class="bash"><code>git add lambwright/services/gradual_promote.py tests/test_gradual_promote.py tests/fakes.py tests/test_release_service.py
+git commit -m &quot;FEAT: GradualPromote reads alarms between Steps and Demotes to the prior Version&quot;</code></pre>
+<hr />
+<h3 id="task-4-wire-releaseservice-preflight-instant-paths-handoff">Task
+4: Wire <code>ReleaseService</code> (Preflight, instant paths,
+handoff)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Modify: <code>lambwright/services/release_service.py</code>
+(<code>__init__</code>; <code>release</code>, including its call
+<code>self.promote(name, version, steps=steps, interval=interval, published=True)</code>
+at the end; <code>_run_preflight</code>; <code>promote</code>)</li>
+<li>Modify: <code>tests/test_release_service.py</code> (update
+<code>test_gradual_promote_shifts_then_clears_routing</code>; add
+tests)</li>
+</ul>
+<p><strong>Interfaces:</strong></p>
+<ul>
+<li>Consumes: <code>AliasAlarmGuard</code>, <code>GradualPromote</code>,
+<code>CloudWatchGateway</code>.</li>
+<li>Produces:
+<ul>
+<li><code>ReleaseService.__init__</code> gains
+<code>cloudwatch: CloudWatchGateway | None = None</code> (after
+<code>classifier</code>; documented in <code>Args:</code>).</li>
+<li><code>promote(self, function_name: str, version: str, *, steps: list[int] | None = None, interval: float = 300, published: bool = False) -&gt; None</code>;
+<code>release(..., interval: float = 300)</code>. <code>published</code>
+is for <code>release</code> to say the Version was just published.</li>
+<li>Private: <code>_check_steps(steps)</code> (raises
+<code>ReleaseError("steps must increase and end at 100, e.g. 10,50,100")</code>),
+<code>_is_gradual(steps) -&gt; bool</code>
+(<code>len(steps) &gt; 1</code>),
+<code>_alarm_problems(name, steps, interval) -&gt; list[str]</code>
+(empty when instant; raises <code>ReleaseError</code> when gradual and
+<code>cloudwatch is None</code>),
+<code>_run_preflight(spec, extra: Sequence[str] = ())</code> (the extra
+problems are appended after the check problems, in the one
+<code>preflight failed:</code> line; the early return is
+<code>if self._preflight is None and not extra: return</code>, so alarm
+problems are reported even when the service has no Preflight object, as
+in most of these tests). The service's <code>interval</code> defaults
+become 300 to match the CLI.</li>
+</ul></li>
+</ul>
+<p><strong>Order inside <code>promote</code>:</strong>
+<code>_check_steps</code> (only when <code>steps</code>),
+<code>get_alias</code>, the <code>current == version</code> early
+return, instant path (not gradual: one <code>set_alias</code> and the
+<code>live -&gt; {version}</code> line, as today), alarm Preflight,
+<code>GradualPromote(...).run()</code>. A non-empty problem list raises
+<code>PreflightError(redact(f"{fn}: preflight failed: " + "; ".join(problems)))</code>,
+with <code>version {new} was published, but live did not move</code>
+appended as the last problem when <code>published</code>.</p>
+<p><strong>Order inside <code>release</code>:</strong> when
+<code>promote</code> is true: <code>_check_steps</code>, then
+<code>alarm_problems</code>, then
+<code>_run_preflight(spec, alarm_problems)</code> which merges them
+after the existing check problems into the one line, then pinning and
+everything else as today. With <code>promote=False</code> none of this
+runs.</p>
+<ul class="task-list">
+<li><p><label><input type="checkbox" /><strong>Step 1: Write the failing
+tests</strong> in <code>tests/test_release_service.py</code> (service
+built with
+<code>ReleaseService(gw, sleep=..., cloudwatch=FakeCloudWatchGateway(...))</code>):</label></p>
+<ul>
+<li><code>test_gradual_promote_shifts_then_clears_routing</code>
+(existing): now passes a fake with an OK alarm and
+<code>interval=300</code>; same assertions.</li>
+<li><code>test_instant_promote_makes_zero_cloudwatch_calls</code>:
+<code>promote("p", "3")</code> and
+<code>promote("p", "3", steps=[100])</code> with a gateway whose reading
+raises; <code>cloudwatch.calls == []</code>.</li>
+<li><code>test_release_no_promote_makes_zero_cloudwatch_calls</code>
+(<code>steps=[10,100]</code>, <code>promote=False</code>).</li>
+<li><code>test_demote_makes_zero_cloudwatch_calls</code>.</li>
+<li><code>test_promote_live_already_version_makes_no_cloudwatch_call</code>.</li>
+<li><code>test_invalid_steps_rejected_before_alarm_preflight</code>:
+<code>steps=[50, 10, 100]</code> raises <code>ReleaseError</code>;
+<code>cloudwatch.calls == []</code>; and on <code>release</code>,
+<code>gw.calls == []</code>.</li>
+<li><code>test_promote_no_alarms_is_preflight_error</code>:
+<code>PreflightError</code> starting
+<code>p-hello-test: preflight failed: no alarms found</code>;
+<code>gw.calls</code> holds no alias write.</li>
+<li><code>test_promote_alarm_already_firing_refused</code>,
+<code>test_promote_interval_too_short_refused</code> (assert the full
+line).</li>
+<li><code>test_promote_unreadable_alarms_refused</code>.</li>
+<li><code>test_gradual_without_cloudwatch_gateway_is_release_error</code>
+(before any alias write).</li>
+<li><code>test_release_steps_runs_alarm_preflight_before_any_write</code>:
+no alarms gives <code>PreflightError</code> and
+<code>gw.calls == []</code> (no <code>code</code>, no
+<code>publish</code>).</li>
+<li><code>test_release_steps_refuses_short_interval_before_any_write</code>:
+a window of 180 with <code>interval=60</code> gives
+<code>PreflightError</code> with the interval text and
+<code>gw.calls == []</code>.</li>
+<li><code>test_release_steps_merges_problems_into_one_line</code>: shell
+missing (extend the existing <code>pre_svc</code> helper with a
+<code>cloudwatch=</code> argument that it passes to
+<code>ReleaseService</code>) plus no alarms gives one
+<code>preflight failed:</code> line with both, check problems
+first.</li>
+<li><code>test_release_steps_checks_alarms_twice</code> (double
+Preflight): the fake's reading history is <code>[alarm()]</code>
+(release), <code>[alarm()]</code> (promote), <code>[alarm()]</code>
+(Step 10); with steps <code>[10, 100]</code> the fake's
+<code>calls</code> has three entries.</li>
+<li><code>test_post_publish_preflight_failure_says_version_published</code>:
+first read OK, second read <code>[alarm("x-errors","ALARM")]</code>;
+<code>PreflightError</code> text ends
+<code>...; version 3 was published, but live did not move</code>;
+<code>("publish","3")</code> is in <code>gw.calls</code>, no alias
+write.</li>
+<li><code>test_release_steps_alarm_stop_raises_promote_stopped</code>: a
+Step alarm stops the Release with <code>PromoteStoppedError</code> and
+<code>live</code> back at <code>"2"</code>.</li>
+</ul></li>
+<li><p><label><input type="checkbox" /><strong>Step 2: Run to verify
+failure.</strong> Run:
+<code>.venv/bin/pytest tests/test_release_service.py -v</code>.
+Expected: FAIL (the new keyword and behaviors are
+missing).</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 3:
+Implement</strong> the changes. <code>promote</code> keeps its two-line
+docstring plus <code>Raises:</code> for <code>ReleaseError</code>,
+<code>PreflightError</code>, <code>PromoteStoppedError</code>,
+<code>ConflictError</code>. Update the <code>release</code> docstring's
+<code>Raises:</code>. The class docstring <code>Args:</code> gets
+<code>cloudwatch</code>.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 4: Run the whole
+service suite.</strong> Run:
+<code>.venv/bin/pytest tests/test_release_service.py tests/test_gradual_promote.py tests/test_alias_alarms.py tests/test_preflight.py -v</code>.
+Expected: all PASS.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 5:
+Commit</strong></label></p></li>
+</ul>
+<pre class="bash"><code>git add lambwright/services/release_service.py tests/test_release_service.py
+git commit -m &quot;FEAT: gradual Promote runs the alarm Preflight and hands off to GradualPromote&quot;</code></pre>
+<hr />
+<h3 id="task-5-cli-gateway-default-interval-demote-hint-exit-codes">Task
+5: CLI (gateway, default interval, demote hint, exit codes)</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Modify: <code>lambwright/cli/release.py</code>
+(<code>_context</code>, <code>release</code>, <code>promote</code>)</li>
+<li>Modify: <code>tests/test_cli_exit_codes.py</code>,
+<code>tests/test_cli_commands.py</code></li>
+</ul>
+<p><strong>Interfaces:</strong></p>
+<ul>
+<li>Consumes: <code>BotocraftCloudWatchGateway</code>,
+<code>ReleaseService(cloudwatch=...)</code>,
+<code>PromoteStoppedError</code>.</li>
+<li>Produces: <code>_context(..., release=False, alarms=False)</code>;
+when <code>alarms</code> the <code>ReleaseService</code> gets
+<code>BotocraftCloudWatchGateway(env.profile, env.region)</code>.
+<code>release</code> and <code>promote</code> pass
+<code>alarms=True</code>; <code>demote</code> and <code>plan</code>
+never do. <code>--interval</code> is
+<code>type=float, default=300, show_default=True</code> on both
+commands, with help text
+<code>Seconds between Steps; must be at least the longest Period x EvaluationPeriods of the Alias alarms.</code>
+The <code>--steps</code> help text notes that a gradual Promote reads
+the Alias alarms and Demotes if one fires.</li>
+<li>In <code>release.go()</code> and <code>promote.go()</code>, a
+<code>PromoteStoppedError</code> with <code>demote_failed</code> is
+re-raised as
+<code>ReleaseError(f"{exc}; run: lambwright demote {environment} --function {spec.name} --version {exc.prior}") from exc</code>;
+any other <code>PromoteStoppedError</code> propagates unchanged.</li>
+</ul>
+<ul class="task-list">
+<li><p><label><input type="checkbox" /><strong>Step 1: Write the failing
+tests.</strong> Follow the
+<code>_patch(monkeypatch, gateway, ecr)</code> pattern in
+<code>tests/test_cli_exit_codes.py</code>, and also
+<code>monkeypatch.setattr(release_cli, "BotocraftCloudWatchGateway", lambda profile, region: fake)</code>
+with a <code>FakeCloudWatchGateway</code>. The existing
+<code>Gw</code>/<code>NoAliasGw</code> doubles cannot serve a gradual
+Promote, so add <code>class AliasGw(FakeGateway)</code> with
+<code>__init__(self, profile, region)</code> (it serves live
+<code>"2"</code> and Version <code>"3"</code>), and
+<code>class DemoteFailsGw(AliasGw)</code> whose <code>set_alias</code>
+raises <code>RuntimeError("boom")</code> when called with
+<code>routing=None</code> and Version <code>"2"</code>. The CLI passes
+no <code>sleep</code>, so these tests use <code>--interval 0</code> and
+alarms built with <code>period=None</code> (window 0); the interval
+refusal is covered in Task 4:</label></p>
+<ul>
+<li><code>test_alarm_stop_exits_1_with_message</code>: stderr contains
+<code>alarm fired at 10% of version</code>; exit code 1.</li>
+<li><code>test_no_alarms_exits_2</code>: exit code 2,
+<code>preflight failed: no alarms found</code>.</li>
+<li><code>test_unreadable_alarms_exit_2</code> (Preflight) and
+<code>test_changed_alias_exits_4</code>.</li>
+<li><code>test_demote_failure_appends_command</code>: stderr ends
+<code>; run: lambwright demote &lt;env&gt; --function &lt;key&gt; --version 2</code>.</li>
+<li><code>test_instant_promote_builds_no_cloudwatch_calls</code>: the
+patched fake records zero calls for <code>promote --version 3</code>,
+<code>release --no-promote</code> and <code>demote</code>.</li>
+<li><code>test_default_interval_is_300</code>:
+<code>{p.name: p.default for p in cmd.params}["interval"] == 300</code>
+for both <code>release</code> and <code>promote</code> (import them from
+<code>lambwright.cli.release</code>), and
+<code>inspect.signature(ReleaseService.promote).parameters["interval"].default == 300</code>
+(the CLI and service defaults agree).</li>
+</ul></li>
+<li><p><label><input type="checkbox" /><strong>Step 2: Run to verify
+failure.</strong> Run:
+<code>.venv/bin/pytest tests/test_cli_exit_codes.py tests/test_cli_commands.py -v</code>.
+Expected: the new tests FAIL.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 3:
+Implement</strong> as specified. The CLI holds no alarm
+logic.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 4: Run the whole
+suite</strong>, because every CLI test that runs <code>release</code> or
+<code>promote</code> now builds the new gateway (it must not need an AWS
+profile). Run: <code>.venv/bin/pytest -q</code>. Expected: all
+PASS.</label></p></li>
+<li><p><label><input type="checkbox" /><strong>Step 5:
+Commit</strong></label></p></li>
+</ul>
+<pre class="bash"><code>git add lambwright/cli/release.py tests/test_cli_exit_codes.py tests/test_cli_commands.py
+git commit -m &quot;FEAT: CLI builds the CloudWatch gateway for gradual Promote; interval defaults to 300&quot;</code></pre>
+<hr />
+<h3 id="task-6-documentation">Task 6: Documentation</h3>
+<p><strong>Files:</strong></p>
+<ul>
+<li>Modify: <code>docs/spec/v1.md</code>, <code>CONTEXT.md</code>,
+<code>doc/source/adr/0004-alias-moved-by-lambwright-instant-or-gradual.rst</code>,
+<code>doc/source/overview/usage.rst</code>, <code>ownership.rst</code>,
+<code>faq.rst</code>, <code>doc/source/changelog.rst</code>,
+<code>docs/superpowers/plans/2026-12-08-spec-backlog-lookups-validate-plan-status.md</code>
+(the "Missing" row near line 48)</li>
+<li>Create: <code>doc/source/overview/alias_alarms.rst</code>; add
+<code>overview/alias_alarms</code> to the toctree in
+<code>doc/source/index.rst</code> (after
+<code>overview/usage</code>)</li>
+</ul>
+<p>Tone for user-facing text that sets expectations (the alarm contract,
+why a Promote was refused): kind but firm.</p>
+<ul class="task-list">
+<li><label><input type="checkbox" /><strong>Step 1:
+<code>docs/spec/v1.md</code>.</strong> Promote section: the algorithm
+(validate Steps, early return, alarm Preflight, split, wait,
+Alias-changed check, alarm read, Demote), discovery by metric and
+dimensions, the four Preflight checks, the interval rule, the Demote
+target, no check after the last move, no state file. Commands table:
+<code>--interval</code> default 300 on <code>release</code> and
+<code>promote</code>. Add an IAM section
+(<code>cloudwatch:DescribeAlarmsForMetric</code>,
+<code>Resource: "*"</code>, only for gradual Promotes), an exit-code
+table (rows of ADR 0010 "Exit codes"), the message strings verbatim,
+<code>botocraft&gt;=0.37.5</code> in "AWS access", and the Open items
+(post-final check, <code>plan --steps</code>, <code>SIGTERM</code>
+handler).</label></li>
+<li><label><input type="checkbox" /><strong>Step 2:
+<code>CONTEXT.md</code>.</strong> New term <strong>Alias alarm</strong>:
+a metric alarm on <code>AWS/Lambda</code> <code>Errors</code>,
+<code>Throttles</code> or <code>Duration</code> with exactly the
+dimensions <code>FunctionName=&lt;function&gt;</code> and
+<code>Resource=&lt;function&gt;:live</code>, owned by Terraform. Adjust
+<strong>Step</strong> (a gradual Promote checks the Alias alarms after
+each partial Step), <strong>Demote</strong> (also done automatically, to
+the recorded prior Version) and <strong>Preflight</strong> (a gradual
+Promote adds the alarm checks). "Rollback" stays on the avoid
+list.</label></li>
+<li><label><input type="checkbox" /><strong>Step 3: ADR 0004</strong>
+gets a short note: ADR 0010 defines the alarm check and the Demote; the
+instant/gradual choice is unchanged.</label></li>
+<li><label><input type="checkbox" /><strong>Step 4:
+<code>alias_alarms.rst</code></strong> (new): the contract for Terraform
+authors (namespace, three metrics, exact dimensions,
+<code>notBreaching</code>), the interval rule with a worked example (60
+s x 3 periods needs <code>--interval 180</code>, and why a margin is
+advised), the IAM statement, the messages, what to do after an automatic
+Demote, and the Known limits of ADR 0010 stated plainly.</label></li>
+<li><label><input type="checkbox" /><strong>Step 5:
+<code>usage.rst</code>, <code>ownership.rst</code>,
+<code>faq.rst</code>.</strong> The gradual flow and the 300 default;
+that alarms belong to Terraform and lambwright only reads them; FAQ
+entries: "Why was my gradual Promote refused?" (each of the four causes
+with its fix) and "What happens when an alarm fires?".</label></li>
+<li><label><input type="checkbox" /><strong>Step 6: Changelog.</strong>
+Under the open heading, no version bump: gradual Promote now reads Alias
+alarms and Demotes; new IAM action; botocraft floor 0.37.5;
+<strong>default <code>--interval</code> is now 300 (was 60)</strong>;
+<code>--steps</code> is validated before <code>release</code> writes
+anything; <code>--steps 100</code> is an instant Promote.</label></li>
+<li><label><input type="checkbox" /><strong>Step 7:
+Plan-status.</strong> In the "Missing" row (line 48) mark the
+alias-alarm check implemented, and remove "alarm-driven gradual Promote
+and auto-Demote" from the "Not in this plan" line (51); link ADR 0010
+and this plan.</label></li>
+<li><label><input type="checkbox" /><strong>Step 8: Build the
+docs.</strong> Run: <code>make docs-html</code> (it opens a browser; if
+that is unwanted use the Sphinx command inside that target). Expected:
+no new warnings; the new page is in the toctree.</label></li>
+<li><label><input type="checkbox" /><strong>Step 9:
+Commit</strong></label></li>
+</ul>
+<pre class="bash"><code>git add docs doc CONTEXT.md
+git commit -m &quot;DOCS: gradual Promote alarms (spec, glossary, overview, FAQ, changelog)&quot;</code></pre>
+<hr />
+<h3 id="task-7-quality-gate-graph-evidence">Task 7: Quality gate, graph,
+evidence</h3>
+<ul class="task-list">
+<li><label><input type="checkbox" /><strong>Step 1:</strong>
+<code>.venv/bin/ruff check lambwright tests</code> and
+<code>.venv/bin/ruff format --check lambwright tests</code>. Expected:
+clean for touched files.</label></li>
+<li><label><input type="checkbox" /><strong>Step 2:</strong>
+<code>.venv/bin/mypy lambwright</code>. Expected: no new
+errors.</label></li>
+<li><label><input type="checkbox" /><strong>Step 3:</strong>
+<code>make napoleon-gate</code>. Expected: no new violations. Report any
+pre-existing or unrelated failure separately.</label></li>
+<li><label><input type="checkbox" /><strong>Step 4:</strong>
+<code>.venv/bin/pytest -q</code>. Expected: all PASS.</label></li>
+<li><label><input type="checkbox" /><strong>Step 5:</strong>
+<code>graphify update .</code>.</label></li>
+<li><label><input type="checkbox" /><strong>Step 6:</strong> Run the
+gauntlet skill for the evidence report (it touches a public CLI surface
+and an Alias that moves production traffic).</label></li>
+<li><label><input type="checkbox" /><strong>Step 7:</strong> Final
+report to the user, containing: CLI behavior and exit codes for each
+failure path, the exact IAM actions, the exact Preflight and Demote
+message text, and the interpretations made (<code>--steps 100</code> is
+instant; INSUFFICIENT_DATA is OK; the interval rule refuses; fail closed
+on unreadable or vanished alarms; Alias-changed stops with exit 4;
+Demote on any exception; post-publish Preflight is exit 2; default
+interval 300; no state file). State that a live read-only call has not
+been run against AWS and offer one against the
+<code>sso-imss-ai-test</code> account.</label></li>
+<li><label><input type="checkbox" /><strong>Step 8: Commit</strong> any
+formatting fixes:
+<code>git commit -am "CHORE: ruff and napoleon clean-up for alarm-driven Promote"</code>.</label></li>
+</ul>
+</main></body></html>

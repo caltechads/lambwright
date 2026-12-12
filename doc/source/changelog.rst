@@ -116,6 +116,28 @@ Enhancements
   polls Release makes while a binding change is applied.
 - Require ``botocraft>=0.37.4``. Earlier versions fail on an update that carries a VPC
   binding (0.37.2) or on a ``get`` of a published Version (0.37.3).
+- A gradual Promote (``--steps`` with a partial Step, such as ``10,50,100``) now reads the
+  CloudWatch alarms on the ``live`` Alias and Demotes ``live`` if one fires (ADR 0010).
+  Alarms are found by what they watch (``AWS/Lambda`` ``Errors``, ``Throttles`` or
+  ``Duration`` with the dimensions ``FunctionName`` and ``Resource=<function>:live``), not
+  by name. Before any traffic moves, the Promote is refused (exit 2) if no alarm is found,
+  one is already in ``ALARM``, ``--interval`` is shorter than an alarm's ``Period`` times
+  ``EvaluationPeriods``, or CloudWatch cannot be read. After each partial Step it checks
+  that nobody else moved ``live`` and reads the alarms; an alarm, an unreadable or missing
+  alarm set, or any other failure after the first split Demotes ``live`` to the Version it
+  had before the Promote and exits 1. See
+  :doc:`/overview/alias_alarms`.
+- A gradual Promote needs the IAM action ``cloudwatch:DescribeAlarmsForMetric`` with
+  ``Resource: "*"``. Instant Promotes, ``release --no-promote`` and ``demote`` make no
+  CloudWatch call and need nothing new.
+- Require ``botocraft>=0.37.5``, which adds ``MetricAlarm.objects.list_for_metric``.
+- ``release`` validates ``--steps`` before it pins Secrets or writes anything, so a
+  malformed ``--steps`` no longer fails after a Version was published.
+- ``--steps 100`` is an instant Promote.
+- **Behaviour change:** the default ``--interval`` of ``promote`` and ``release`` is now
+  300 seconds (was 60). A 60-second alarm period with three evaluation periods needs 180,
+  so 60 was refused by almost every real alarm. ``10,50,100`` now waits ten minutes where
+  it waited two. Pass ``--interval`` to choose another value.
 
 Upgrade notes
 ^^^^^^^^^^^^^
@@ -130,6 +152,13 @@ Upgrade notes
 - If you bound a Function to a VPC by hand, add the matching ``vpc:`` block to
   ``lambwright.yml`` before the next Release, or Release will unbind it. Run ``plan`` to
   see which Functions would change.
+- Before the first gradual Promote, make sure each Function has a Terraform alarm on
+  ``AWS/Lambda`` ``Errors`` (or ``Throttles``) with exactly the dimensions
+  ``FunctionName=<function>`` and ``Resource=<function>:live`` and
+  ``treat_missing_data = notBreaching``, and add ``cloudwatch:DescribeAlarmsForMetric``
+  (``Resource: "*"``) to the role that runs the Promote. Otherwise the Promote is refused.
+  If you pass ``--interval`` yourself, check it against the alarm's ``Period`` times
+  ``EvaluationPeriods``.
 
 0.1.0 (YYYY-MM-DD)
 ------------------

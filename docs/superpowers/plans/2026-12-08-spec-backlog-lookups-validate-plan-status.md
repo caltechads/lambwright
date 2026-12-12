@@ -45,10 +45,10 @@ The available Terraform outputs are spelled out in the file, so nobody has to ru
 | `validate`, `schema`, `plan`, `status` | **Missing** |
 | Preflight (Shell exists, Image tag in ECR, no Release in progress) | **Missing** |
 | `secrets` | Missing (the other plan) |
-| Gradual Promote checks Alias alarms and Demotes on alarm | **Missing.** `promote` only sleeps between Steps |
+| Gradual Promote checks Alias alarms and Demotes on alarm | **Implemented** by [ADR 0010](../../../doc/source/adr/0010-gradual-promote-reads-alias-alarms-and-demotes.rst) and [its plan](2026-12-11-gradual-promote-alias-alarms.md) (alarm Preflight, check between Steps, Demote to the prior Version). It was missing when this plan was written |
 | One idempotency token per run | Missing |
 
-**Not in this plan** (still backlog; say if you want any pulled in): alarm-driven gradual Promote and auto-Demote; the idempotency token and wait-timeout policy; finding `${version}` when not run from the project root; multi-Function ordering and partial failure; cross-account execution; ECR in a mixed test/prod account.
+**Not in this plan** (still backlog; say if you want any pulled in): the idempotency token and wait-timeout policy; finding `${version}` when not run from the project root; multi-Function ordering and partial failure; cross-account execution; ECR in a mixed test/prod account.
 
 ## Global Constraints
 

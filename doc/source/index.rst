@@ -17,6 +17,7 @@ lambwright
 
    overview/ownership
    overview/usage
+   overview/alias_alarms
    overview/secrets
    overview/project_file
    overview/configuration

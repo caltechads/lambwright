@@ -44,11 +44,15 @@ Moving **Live** to an existing **Version**, earlier or later, instantly or by **
 _Avoid_: Rollback, revert, undo
 
 **Demote**:
-Promoting **Live** back to an earlier **Version**. It is how a bad Release is undone.
+Promoting **Live** back to an earlier **Version**. It is how a bad Release is undone. A gradual **Promote** also does it automatically when an **Alias alarm** fires or something fails after the first **Step**; the target is then the Version `live` pointed at before that Promote began, and the Alias is read back to confirm it.
 
 **Step**:
-One traffic split in a gradual **Promote** (for example 90/10). Lambda allows two Versions per Alias, so a gradual Promote is a sequence of Steps; lambwright checks the Alias alarms between Steps and Demotes on an alarm.
+One traffic split in a gradual **Promote** (for example 90/10). Lambda allows two Versions per Alias, so a gradual Promote is a sequence of Steps; after each partial Step a gradual Promote reads the **Alias alarms** and Demotes if one fires. The move to 100% is not followed by a check.
 _Avoid_: Stage, phase, canary (as a noun)
+
+**Alias alarm**:
+A CloudWatch metric alarm on the `AWS/Lambda` metric `Errors`, `Throttles` or `Duration` with exactly the dimensions `FunctionName=<function>` and `Resource=<function>:live`. Terraform creates and owns it; lambwright only reads it, to decide whether a gradual **Promote** may start and continue. It covers the whole `live` Alias, not one **Version**. Lambwright finds it by what it watches, never by name (ADR 0010).
+_Avoid_: Canary alarm, health check
 
 **Secret**:
 A sensitive SecureString in Parameter Store, never in Terraform code or state or in a Function's configuration. It is encrypted with a KMS key named in the config (`default_kms_key_arn`, or a more specific override) and lives at one **Scope**. Each Secret is injected into the Function's environment under the last part of its path, so it is named once. The Env files hold the value, and `lambwright secrets` is the only command that writes it. A Release stores `ssm:<path>:<n>` (the parameter's current version) on the new Version, so every Version keeps the exact Secret values it was released with. Rotating a Secret needs a Release.
@@ -79,7 +83,7 @@ A source (schedule, queue, URL) that invokes a Function through **Live**. Declar
 A read-only preview of a Release: the command, memory, timeout, ephemeral storage and environment changes against the live configuration (environment values are shown as `***`), plus Preflight. An unpinned `ssm:<path>` counts as equal to a live `ssm:<path>:<n>`, since the Release pins it; the Plan does not read the current version, so a Secret rotated since the last Release is not shown as a change. It cannot compare the live Image yet, so it says so. It writes nothing.
 
 **Preflight**:
-The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. Pinning Secrets is not a Preflight check: it is a separate Release step that pins each `ssm:<path>` to its current version before any mutating Lambda call, and a missing parameter refuses the Release (exit 1).
+The checks a Plan and a Release run first: the Shell exists, the Image tag exists in ECR, no update is in progress. Pinning Secrets is not a Preflight check: it is a separate Release step that pins each `ssm:<path>` to its current version before any mutating Lambda call, and a missing parameter refuses the Release (exit 1). A gradual **Promote** adds the alarm checks, which run before any traffic moves: there is at least one **Alias alarm**, none is already in `ALARM`, `--interval` is at least each alarm's `Period` times `EvaluationPeriods`, and CloudWatch can be read (exit 2).
 
 ## Relationships
 

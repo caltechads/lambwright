@@ -156,6 +156,34 @@ lists every failing check and exits 2, like ``plan``; any other Release failure 
 With several Functions, Preflight runs for each one inside the release loop, so a
 failure for one Function can come after an earlier Function has been released.
 
+promote
+^^^^^^^
+
+.. code-block:: bash
+
+    lambwright promote test --function hello --version 7
+    lambwright promote test --function hello --version 7 --steps 10,50,100
+    lambwright promote test --function hello --version 7 --steps 10,50,100 --interval 600
+    lambwright release test --steps 10,50,100 --interval 600
+
+Moves ``live`` to a Version. With no ``--steps`` it moves at once. ``--steps`` takes
+increasing percentages that end in 100, and ``release`` accepts it too. ``--steps 100``
+has no partial Step, so it is an instant Promote. ``release`` checks the Steps before it
+writes anything, so a malformed ``--steps`` no longer fails after a Version was published.
+
+A gradual Promote (more than one percentage) reads the CloudWatch alarms on the ``live``
+Alias. Before any traffic moves it refuses to start, with exit 2, if there is no alarm, if
+one is already in ``ALARM``, if ``--interval`` is shorter than an alarm's window, or if
+CloudWatch cannot be read. After each partial Step it waits ``--interval`` seconds, checks
+that nobody else moved ``live`` and reads the alarms again. If one has fired, lambwright
+Demotes ``live`` to the Version it had when the Promote began and exits 1. The default
+``--interval`` is 300 seconds. It was 60, which almost every real alarm refuses.
+
+The alarms belong to Terraform, and lambwright only reads them. What an alarm must look
+like, how long ``--interval`` must be, the IAM action the role needs
+(``cloudwatch:DescribeAlarmsForMetric``) and the limits of the check are in
+:doc:`/overview/alias_alarms`. Please read that page before you rely on a gradual Promote.
+
 secrets
 ^^^^^^^
 

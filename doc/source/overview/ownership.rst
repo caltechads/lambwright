@@ -86,6 +86,9 @@ Ownership table
    * - Versions, where ``live`` points
      - lambwright
      - ``make release``, ``make promote``, ``make demote``
+   * - The alarms on the ``live`` Alias that a gradual Promote reads
+     - Terraform
+     - ``terraform/app``; lambwright only reads them
 
 .. note::
 
@@ -109,6 +112,14 @@ Common questions
 *I added a Function to ``lambwright.yml`` but Release says it does not exist.*
    Add its name to ``local.functions`` in ``terraform/app/main.tf`` and apply, so the
    Shell exists. ``lambwright validate`` and ``tests/test_registry.py`` flag the mismatch.
+
+*A gradual Promote was refused because of the alarms. Can lambwright create them?*
+   No. The alarms are Terraform's, like the rest of the Shell, and lambwright never creates
+   or edits one. A gradual Promote looks for alarms on ``AWS/Lambda`` ``Errors``,
+   ``Throttles`` or ``Duration`` with exactly the dimensions ``FunctionName`` and
+   ``Resource=<function>:live``, and nothing in ``lambwright.yml`` names them. If it finds
+   none, fix the alarms in Terraform. See :doc:`/overview/alias_alarms` for what they must
+   look like.
 
 *I bound the Function to a VPC in the Console and Release removed it.*
    The file is the whole truth about a Function's configuration, and that includes its
