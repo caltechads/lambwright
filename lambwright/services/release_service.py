@@ -7,13 +7,15 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from lambwright.exc import ConflictError, PreflightError, ReleaseError
+from lambwright.services.alias_alarms import AliasAlarmGuard
+from lambwright.services.gradual_promote import GradualPromote
 from lambwright.services.vpc_binding import VpcBindingClassifier
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
 
     from lambwright.models.config import FunctionSpec
-    from lambwright.services.gateway import LambdaGateway
+    from lambwright.services.gateway import CloudWatchGateway, LambdaGateway
     from lambwright.services.preflight import Preflight
     from lambwright.services.secret_pinner import SecretPinner
 
@@ -47,6 +49,8 @@ class ReleaseService:
         pinner: Pins ``ssm:`` references to current versions; ``None`` skips pinning.
         classifier: Compares the ``vpc:`` block with the live binding; ``None`` uses
             a default :py:class:`VpcBindingClassifier`.
+        cloudwatch: Reads the alarms on the ``live`` Alias for a gradual Promote;
+            ``None`` is fine while every Promote is instant.
 
     """
 
@@ -59,6 +63,7 @@ class ReleaseService:
         redact: Callable[[str], str] = str,
         pinner: SecretPinner | None = None,
         classifier: VpcBindingClassifier | None = None,
+        cloudwatch: CloudWatchGateway | None = None,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
@@ -70,6 +75,8 @@ class ReleaseService:
         self._pinner = pinner
         #: Decides whether a Release sends ``VpcConfig`` and what it reports.
         self._classifier = classifier or VpcBindingClassifier()
+        #: Reads the alarms for a gradual Promote; ``None`` when none is configured.
+        self._guard = AliasAlarmGuard(cloudwatch) if cloudwatch is not None else None
 
     def _say(self, text: str) -> None:
         """
@@ -88,12 +95,13 @@ class ReleaseService:
         promote: bool = True,
         expect_live: str | None = None,
         steps: list[int] | None = None,
-        interval: float = 60,
+        interval: float = 300,
     ) -> ReleaseResult:
         """
         Create a Version of one Function and, unless told not to, promote it.
 
-        Preflight's read-only checks run first, then Secrets are pinned; both
+        Steps are validated first, then Preflight's read-only checks run (with the
+        alarm checks of a gradual Promote merged in), then Secrets are pinned; all
         happen before any mutating Lambda call.
 
         Args:
@@ -109,14 +117,20 @@ class ReleaseService:
             What happened.
 
         Raises:
-            ConflictError: If ``expect_live`` does not match.
-            ReleaseError: If a Secret parameter is missing, or the Function or its
-                ``live`` Alias is missing.
-            PreflightError: If Preflight finds errors.
+            ConflictError: If ``expect_live`` does not match, or someone else moved
+                ``live`` during a gradual Promote.
+            ReleaseError: If a Secret parameter is missing, the Function or its
+                ``live`` Alias is missing, ``steps`` is invalid, or a gradual
+                Promote has no CloudWatch gateway or was stopped.
+            PreflightError: If Preflight or the alarm check finds errors.
 
         """
         name = spec.function_name
-        self._run_preflight(spec)
+        problems: list[str] = []
+        if promote:
+            self._check_steps(steps)
+            problems = self._alarm_problems(name, steps, interval)
+        self._run_preflight(spec, problems)
         if self._pinner is not None:
             spec = self._pinner.pin(spec)
         try:
@@ -134,7 +148,7 @@ class ReleaseService:
         self._gw.wait_version_active(name, version)
         self._say(f"{name}: published version {version}")
         if promote:
-            self.promote(name, version, steps=steps, interval=interval)
+            self.promote(name, version, steps=steps, interval=interval, published=True)
         return ReleaseResult(name, version, previous, promoted=promote)
 
     def _configure(self, spec: FunctionSpec) -> None:
@@ -164,25 +178,111 @@ class ReleaseService:
         self._gw.update_configuration(spec, send_vpc=change.send)
         self._gw.wait_updated(name, vpc_change=change.send)
 
-    def _run_preflight(self, spec: FunctionSpec) -> None:
+    def _run_preflight(self, spec: FunctionSpec, extra: Sequence[str] = ()) -> None:
         """
         Stop the Release if Preflight reports any error.
 
         Args:
             spec: The Function for the Environment.
+            extra: Problems found elsewhere, such as by the alarm check; they are
+                listed after the checks' own, in the same message.
 
         Raises:
             PreflightError: Listing every error together (exit code 2, like plan).
 
         """
-        if self._preflight is None:
+        if self._preflight is None and not extra:
             return
-        errors = [p.message for p in self._preflight.run(spec) if p.level == "error"]
+        errors = []
+        if self._preflight is not None:
+            errors = [
+                p.message for p in self._preflight.run(spec) if p.level == "error"
+            ]
+        errors.extend(extra)
         if errors:
             msg = self._redact(
                 f"{spec.function_name}: preflight failed: " + "; ".join(errors)
             )
             raise PreflightError(msg)
+
+    @staticmethod
+    def _check_steps(steps: list[int] | None) -> None:
+        """
+        Refuse Steps that do not increase or do not end at 100.
+
+        Args:
+            steps: The traffic percentages, or ``None`` for an instant Promote.
+
+        Raises:
+            ReleaseError: If ``steps`` is given and is not valid.
+
+        """
+        if not steps:
+            return
+        if steps != sorted(set(steps)) or steps[-1] != 100 or steps[0] <= 0:  # noqa: PLR2004
+            msg = "steps must increase and end at 100, e.g. 10,50,100"
+            raise ReleaseError(msg)
+
+    @staticmethod
+    def _is_gradual(steps: list[int] | None) -> bool:
+        """
+        Say whether the Steps include a partial one.
+
+        Args:
+            steps: The traffic percentages, or ``None`` for an instant Promote.
+
+        Returns:
+            ``True`` when there is more than one percentage; ``--steps 100`` is
+            an instant Promote.
+
+        """
+        return steps is not None and len(steps) > 1
+
+    def _alarm_problems(
+        self, function_name: str, steps: list[int] | None, interval: float
+    ) -> list[str]:
+        """
+        List what stops a gradual Promote from starting; nothing for an instant one.
+
+        Args:
+            function_name: The Lambda function name.
+            steps: The traffic percentages, or ``None`` for an instant Promote.
+            interval: Seconds between Steps.
+
+        Returns:
+            The problem texts; empty when the Promote is instant or the alarms
+            are fine.
+
+        Raises:
+            ReleaseError: If the Promote is gradual and no CloudWatch gateway
+                was given.
+
+        """
+        if not self._is_gradual(steps):
+            return []
+        return self._require_guard(function_name).preflight(function_name, interval)
+
+    def _require_guard(self, function_name: str) -> AliasAlarmGuard:
+        """
+        Return the alarm guard a gradual Promote needs.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Returns:
+            The guard built from the CloudWatch gateway.
+
+        Raises:
+            ReleaseError: If no CloudWatch gateway was given.
+
+        """
+        if self._guard is None:
+            msg = (
+                f"{function_name}: a gradual Promote needs a CloudWatch gateway "
+                "to read the Alias alarms, and none was configured"
+            )
+            raise ReleaseError(msg)
+        return self._guard
 
     def promote(
         self,
@@ -190,7 +290,8 @@ class ReleaseService:
         version: str,
         *,
         steps: list[int] | None = None,
-        interval: float = 60,
+        interval: float = 300,
+        published: bool = False,
     ) -> None:
         """
         Move ``live`` to ``version``.
@@ -202,25 +303,47 @@ class ReleaseService:
         Keyword Args:
             steps: Percentages of traffic sent to ``version``, ending in 100.
             interval: Seconds between Steps.
+            published: ``True`` when a Release just published ``version``, so a
+                refusal says the Version exists.
 
         Raises:
-            ReleaseError: If ``steps`` is not increasing and ending in 100.
+            ReleaseError: If ``steps`` is not increasing and ending in 100, a
+                gradual Promote has no CloudWatch gateway, or it was stopped
+                and ``live`` was Demoted.
+            PreflightError: If the alarm check refuses a gradual Promote.
+            PromoteStoppedError: If an alarm stopped the Promote, or the Demote
+                failed.
+            ConflictError: If someone else moved ``live`` during the Promote.
 
         """
+        self._check_steps(steps)
         current = self._gw.get_alias(function_name, LIVE).version
         if current == version:
             self._say(f"{function_name}: live already {version}")
             return
-        if steps:
-            if steps != sorted(set(steps)) or steps[-1] != 100 or steps[0] <= 0:  # noqa: PLR2004
-                msg = "steps must increase and end at 100, e.g. 10,50,100"
-                raise ReleaseError(msg)
-            for pct in steps[:-1]:
-                self._gw.set_alias(function_name, LIVE, current, {version: pct / 100})
-                self._say(f"{function_name}: {pct}% -> {version}")
-                self._sleep(interval)
-        self._gw.set_alias(function_name, LIVE, version)
-        self._say(f"{function_name}: live -> {version}")
+        if steps is None or not self._is_gradual(steps):
+            self._gw.set_alias(function_name, LIVE, version)
+            self._say(f"{function_name}: live -> {version}")
+            return
+        problems = self._alarm_problems(function_name, steps, interval)
+        if problems:
+            if published:
+                problems.append(
+                    f"version {version} was published, but live did not move"
+                )
+            msg = f"{function_name}: preflight failed: " + "; ".join(problems)
+            raise PreflightError(self._redact(msg))
+        GradualPromote(
+            self._gw,
+            self._require_guard(function_name),
+            function_name=function_name,
+            version=version,
+            prior=current,
+            steps=steps,
+            interval=interval,
+            say=self._say,
+            sleep=self._sleep,
+        ).run()
 
     def demote(self, function_name: str, version: str | None = None) -> str:
         """

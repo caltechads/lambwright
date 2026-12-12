@@ -5,9 +5,11 @@ from __future__ import annotations
 import pytest
 
 from lambwright.exc import (
+    AlarmReadError,
     ConfigurationError,
     ConflictError,
     PreflightError,
+    PromoteStoppedError,
     ReleaseError,
 )
 from lambwright.models.config import Config, FunctionSpec
@@ -22,7 +24,7 @@ from lambwright.services.preflight import (
     ShellExists,
 )
 from lambwright.services.release_service import ReleaseService
-from tests.fakes import FakeGateway, configured
+from tests.fakes import FakeCloudWatchGateway, FakeGateway, alarm, configured
 
 SPEC = FunctionSpec(
     name="hello",
@@ -58,13 +60,18 @@ class _Ecr:
         return self.present
 
 
-def pre_svc(gw, *, exists=True, present=True, status="Successful"):
+def pre_svc(gw, *, exists=True, present=True, status="Successful", cloudwatch=None):
     gw.exists = exists
     gw.status = status
     gw.function_exists = lambda n: gw.exists
     gw.update_status = lambda n: gw.status
     checks = [ShellExists(gw), ImageTagExists(_Ecr(present)), NoReleaseInProgress(gw)]
-    return ReleaseService(gw, preflight=Preflight(checks), sleep=lambda _: None)
+    return ReleaseService(
+        gw,
+        preflight=Preflight(checks),
+        sleep=lambda _: None,
+        cloudwatch=cloudwatch,
+    )
 
 
 def test_missing_shell_blocks_release_before_any_lambda_write():
@@ -124,7 +131,9 @@ def test_expect_live_mismatch_writes_nothing():
 
 def test_gradual_promote_shifts_then_clears_routing():
     gw = FakeGateway()
-    svc(gw).promote("p-hello-test", "3", steps=[10, 50, 100])
+    cloudwatch = FakeCloudWatchGateway([alarm()])
+    service = ReleaseService(gw, sleep=lambda _: None, cloudwatch=cloudwatch)
+    service.promote("p-hello-test", "3", steps=[10, 50, 100], interval=300)
     assert gw.calls == [
         ("alias", "2", {"3": 0.1}),
         ("alias", "2", {"3": 0.5}),
@@ -367,3 +376,167 @@ def test_pinned_release_keeps_the_binding():
         Recording(), pinner=SecretPinner(params), sleep=lambda _: None
     ).release(spec)
     assert sent == [BOUND.vpc]
+
+
+def cw_svc(gw, cloudwatch):
+    return ReleaseService(gw, sleep=lambda _: None, cloudwatch=cloudwatch)
+
+
+def _unreadable():
+    return FakeCloudWatchGateway(AlarmReadError("AccessDenied", "no"))
+
+
+def test_instant_promote_makes_zero_cloudwatch_calls():
+    gw = FakeGateway()
+    cloudwatch = _unreadable()
+    cw_svc(gw, cloudwatch).promote("p", "3")
+    gw.alias = type(gw.alias)("2")
+    cw_svc(gw, cloudwatch).promote("p", "3", steps=[100])
+    assert cloudwatch.calls == []
+    assert gw.alias.version == "3"
+
+
+def test_release_no_promote_makes_zero_cloudwatch_calls():
+    cloudwatch = _unreadable()
+    cw_svc(FakeGateway(), cloudwatch).release(SPEC, steps=[10, 100], promote=False)
+    assert cloudwatch.calls == []
+
+
+def test_demote_makes_zero_cloudwatch_calls():
+    cloudwatch = _unreadable()
+    cw_svc(FakeGateway(), cloudwatch).demote("f")
+    assert cloudwatch.calls == []
+
+
+def test_promote_live_already_version_makes_no_cloudwatch_call():
+    gw = FakeGateway()
+    cloudwatch = _unreadable()
+    cw_svc(gw, cloudwatch).promote("p", "2", steps=[10, 100])
+    assert cloudwatch.calls == []
+    assert gw.calls == []
+
+
+def test_invalid_steps_rejected_before_alarm_preflight():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm()])
+    with pytest.raises(ReleaseError, match="steps must increase"):
+        cw_svc(gw, cloudwatch).promote("p", "3", steps=[50, 10, 100])
+    with pytest.raises(ReleaseError, match="steps must increase"):
+        cw_svc(gw, cloudwatch).release(SPEC, steps=[50, 10, 100])
+    assert cloudwatch.calls == []
+    assert gw.calls == []
+
+
+def test_promote_no_alarms_is_preflight_error():
+    gw = FakeGateway()
+    with pytest.raises(PreflightError) as info:
+        cw_svc(gw, FakeCloudWatchGateway()).promote(
+            "p-hello-test", "3", steps=[10, 100]
+        )
+    assert str(info.value).startswith("p-hello-test: preflight failed: no alarms found")
+    assert [c for c in gw.calls if c[0] == "alias"] == []
+
+
+def test_promote_alarm_already_firing_refused():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm("x-errors", "ALARM")])
+    with pytest.raises(PreflightError) as info:
+        cw_svc(gw, cloudwatch).promote("p-hello-test", "3", steps=[10, 100])
+    assert str(info.value) == (
+        "p-hello-test: preflight failed: alias live is already in ALARM "
+        "(x-errors), so a gradual Promote will not start"
+    )
+    assert gw.calls == []
+
+
+def test_promote_interval_too_short_refused():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm("x-errors", "OK", 180, 1)])
+    with pytest.raises(PreflightError) as info:
+        cw_svc(gw, cloudwatch).promote(
+            "p-hello-test", "3", steps=[10, 100], interval=60
+        )
+    assert str(info.value) == (
+        "p-hello-test: preflight failed: --interval 60s is shorter than the "
+        "window of alarm x-errors (180s x 1 = 180s), so it cannot see a Step's "
+        "traffic; use --interval 180 or longer"
+    )
+    assert gw.calls == []
+
+
+def test_promote_unreadable_alarms_refused():
+    gw = FakeGateway()
+    with pytest.raises(PreflightError) as info:
+        cw_svc(gw, _unreadable()).promote("p-hello-test", "3", steps=[10, 100])
+    assert str(info.value) == (
+        "p-hello-test: preflight failed: cannot read the alarms for alias live "
+        "(AccessDenied: no); needs cloudwatch:DescribeAlarmsForMetric"
+    )
+    assert gw.calls == []
+
+
+def test_gradual_without_cloudwatch_gateway_is_release_error():
+    gw = FakeGateway()
+    with pytest.raises(ReleaseError, match="CloudWatch"):
+        svc(gw).promote("p-hello-test", "3", steps=[10, 100])
+    with pytest.raises(ReleaseError, match="CloudWatch"):
+        svc(gw).release(SPEC, steps=[10, 100])
+    assert gw.calls == []
+
+
+def test_release_steps_runs_alarm_preflight_before_any_write():
+    gw = FakeGateway()
+    with pytest.raises(PreflightError, match="no alarms found"):
+        cw_svc(gw, FakeCloudWatchGateway()).release(SPEC, steps=[10, 100])
+    assert gw.calls == []
+
+
+def test_release_steps_refuses_short_interval_before_any_write():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm("x-errors", "OK", 180, 1)])
+    with pytest.raises(PreflightError, match=r"--interval 60s is shorter"):
+        cw_svc(gw, cloudwatch).release(SPEC, steps=[10, 100], interval=60)
+    assert gw.calls == []
+
+
+def test_release_steps_merges_problems_into_one_line():
+    gw = FakeGateway()
+    service = pre_svc(gw, exists=False, cloudwatch=FakeCloudWatchGateway())
+    with pytest.raises(PreflightError) as info:
+        service.release(SPEC, steps=[10, 100])
+    text = str(info.value)
+    assert text.count("preflight failed:") == 1
+    assert "\n" not in text
+    assert text.index("does not exist") < text.index("no alarms found")
+    assert "; no alarms found" in text
+    assert gw.calls == []
+
+
+def test_release_steps_checks_alarms_twice():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm()], [alarm()], [alarm()])
+    result = cw_svc(gw, cloudwatch).release(SPEC, steps=[10, 100])
+    assert len(cloudwatch.calls) == 3
+    assert gw.alias.version == "3"
+    assert result.promoted
+
+
+def test_post_publish_preflight_failure_says_version_published():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm()], [alarm("x-errors", "ALARM")])
+    with pytest.raises(PreflightError) as info:
+        cw_svc(gw, cloudwatch).release(SPEC, steps=[10, 100])
+    assert str(info.value).endswith("; version 3 was published, but live did not move")
+    assert ("publish", "3") in gw.calls
+    assert [c for c in gw.calls if c[0] == "alias"] == []
+
+
+def test_release_steps_alarm_stop_raises_promote_stopped():
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway(
+        [alarm()], [alarm()], [alarm("x-errors", "ALARM")]
+    )
+    with pytest.raises(PromoteStoppedError, match="alarm fired at 10%"):
+        cw_svc(gw, cloudwatch).release(SPEC, steps=[10, 100])
+    assert gw.alias.version == "2"
+    assert gw.alias.routing == {}
