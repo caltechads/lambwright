@@ -174,3 +174,14 @@ def test_default_interval_is_300(command):
     assert {p.name: p.default for p in command.params}["interval"] == 300
     default = inspect.signature(ReleaseService.promote).parameters["interval"].default
     assert default == 300
+
+
+@pytest.mark.parametrize("command", ["release", "promote"])
+def test_negative_interval_is_a_usage_error(runner, command):
+    """A negative ``--interval`` is refused by click before any AWS call."""
+    args = [command, "test", "--interval", "-1"]
+    if command == "promote":
+        args += ["--version", "3"]
+    result = runner.invoke(cli, args)
+    assert result.exit_code == 2
+    assert "--interval" in result.output

@@ -16,7 +16,7 @@ from lambwright.models.config import Config, FunctionSpec
 from lambwright.models.vpc import VpcSpec
 from lambwright.services.config_loader import resolve
 from lambwright.services.env_files import EnvValues
-from lambwright.services.gateway import LiveConfiguration
+from lambwright.services.gateway import AliasState, LiveConfiguration
 from lambwright.services.preflight import (
     ImageTagExists,
     NoReleaseInProgress,
@@ -390,10 +390,33 @@ def test_instant_promote_makes_zero_cloudwatch_calls():
     gw = FakeGateway()
     cloudwatch = _unreadable()
     cw_svc(gw, cloudwatch).promote("p", "3")
-    gw.alias = type(gw.alias)("2")
+    gw.alias = AliasState("2")
     cw_svc(gw, cloudwatch).promote("p", "3", steps=[100])
     assert cloudwatch.calls == []
     assert gw.alias.version == "3"
+
+
+@pytest.mark.parametrize("interval", [float("nan"), float("inf"), -1])
+def test_gradual_refuses_unusable_interval_before_anything_moves(interval):
+    gw = FakeGateway()
+    cloudwatch = FakeCloudWatchGateway([alarm()])
+    expected = "interval must be a finite number of seconds, zero or more"
+    with pytest.raises(ReleaseError, match=expected):
+        cw_svc(gw, cloudwatch).promote("p", "3", steps=[10, 100], interval=interval)
+    with pytest.raises(ReleaseError, match=expected):
+        cw_svc(gw, cloudwatch).release(SPEC, steps=[10, 100], interval=interval)
+    assert gw.calls == []
+    assert cloudwatch.calls == []
+
+
+def test_instant_promote_ignores_the_interval():
+    gw = FakeGateway()
+    cloudwatch = _unreadable()
+    cw_svc(gw, cloudwatch).promote("p", "3", interval=float("nan"))
+    gw.alias = AliasState("2")
+    cw_svc(gw, cloudwatch).promote("p", "3", steps=[100], interval=-1)
+    cw_svc(gw, cloudwatch).release(SPEC, interval=float("inf"))
+    assert cloudwatch.calls == []
 
 
 def test_release_no_promote_makes_zero_cloudwatch_calls():

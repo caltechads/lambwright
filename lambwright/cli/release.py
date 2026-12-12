@@ -113,7 +113,7 @@ def _steps(value: str | None) -> list[int]:
 #: ``ReleaseService.promote``.
 _interval_option = click.option(
     "--interval",
-    type=float,
+    type=click.FloatRange(min=0),
     default=300,
     show_default=True,
     help=(

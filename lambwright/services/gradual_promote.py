@@ -91,8 +91,11 @@ class GradualPromote:
         self._say = say
         #: Waits for a number of seconds.
         self._sleep = sleep
-        #: The percentage of the last split written; what a failed Demote reports.
+        #: The highest percentage a write was started for; set before the write, so
+        #: a failed Demote can over-state the exposure but never under-state it.
         self._pct = 0
+        #: Whether a Demote has begun; a run never Demotes twice.
+        self._demoting = False
 
     def run(self) -> None:
         """
@@ -103,8 +106,10 @@ class GradualPromote:
                 nothing is Demoted.
             PromoteStoppedError: If an alarm fired, the alarms could not be read
                 or were gone, or the Demote itself failed.
-            BaseException: Whatever failed after the first split, re-raised
-                unchanged once ``live`` was Demoted.
+            BaseException: Whatever failed after the first split. The original
+                exception is re-raised after the Demote was attempted; a
+                non-``Exception`` ``BaseException`` raised inside the Demote
+                itself propagates as it is, and the Demote is not retried.
 
         """
         partial = self._steps[:-1]
@@ -115,10 +120,13 @@ class GradualPromote:
             for pct in partial[1:]:
                 self._split(pct)
                 self._observe(pct)
+            self._pct = 100
             self._gateway.set_alias(self._fn, LIVE, self._version)
         except (ConflictError, PromoteStoppedError):
             raise
         except BaseException as exc:
+            if self._demoting:
+                raise
             self._demote(str(exc) or type(exc).__name__, exc)
             raise
         self._say(f"{self._fn}: live -> {self._version}")
@@ -131,8 +139,8 @@ class GradualPromote:
             pct: The percentage for the new Version.
 
         """
-        self._gateway.set_alias(self._fn, LIVE, self._prior, {self._version: pct / 100})
         self._pct = pct
+        self._gateway.set_alias(self._fn, LIVE, self._prior, {self._version: pct / 100})
 
     def _observe(self, pct: int) -> None:
         """
@@ -239,6 +247,7 @@ class GradualPromote:
             PromoteStoppedError: If the Demote failed or was not seen on read-back.
 
         """
+        self._demoting = True
         # A broken progress sink must not stop the Demote or hide the cause.
         with contextlib.suppress(Exception):
             self._say(f"{self._fn}: demoting live to version {self._prior}")

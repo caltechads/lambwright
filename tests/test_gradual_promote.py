@@ -207,6 +207,7 @@ def test_float_weights_compare_with_tolerance():
         (AliasState("2", {"4": 0.2}), "found version 2 sending 20% to version 4"),
         (AliasState("2", {"5": 0.1}), "found version 2 sending 10% to version 5"),
         (AliasState("2"), "found version 2 with no routing"),
+        (AliasState("3", {"4": 0.1}), "found version 3 sending 10% to version 4"),
     ],
 )
 def test_wrong_weight_or_wrong_version_is_a_change(served, found):
@@ -270,7 +271,17 @@ def test_unexpected_error_cause_is_chained_when_demote_fails():
     exc = stopped(run)
     assert exc.__cause__ is original
     assert exc.cause == "step broke"
-    assert "(RuntimeError: boom); live may still send 10% of traffic" in str(exc)
+    assert "(RuntimeError: boom); live may still send 50% of traffic" in str(exc)
+    assert exc.pct == 50
+
+
+def test_failed_final_move_and_failed_demote_report_100_percent():
+    run = Run([alarm()])
+    run.fail_write(lambda v, r: v == "4", RuntimeError("final broke"))
+    run.fail_demote(RuntimeError("boom"))
+    exc = stopped(run)
+    assert exc.pct == 100
+    assert str(exc).endswith("live may still send 100% of traffic to version 4")
 
 
 def test_lambda_error_on_next_step_demotes_and_reraises():
@@ -315,6 +326,25 @@ def test_second_interrupt_inside_demote_propagates_without_reentry():
     assert len(attempts) == 1
 
 
+def test_interrupt_in_demote_after_alarm_is_not_retried():
+    run = Run([alarm("x-errors", "ALARM")])
+    interrupt = KeyboardInterrupt()
+    attempts: list[str] = []
+
+    def demoting(version, routing):
+        if version == "2" and routing is None:
+            attempts.append(version)
+            return True
+        return False
+
+    run.fail_write(demoting, interrupt)
+    with pytest.raises(KeyboardInterrupt) as info:
+        run.promote.run()
+    assert info.value is interrupt
+    assert len(attempts) == 1
+    assert run.said.count(f"{FN}: demoting live to version 2") == 1
+
+
 def test_failure_of_final_move_demotes():
     run = Run([alarm()])
     run.fail_write(lambda v, r: v == "4", RuntimeError("final broke"))
@@ -340,6 +370,21 @@ def test_demote_read_back_mismatch_reports_failure():
         "and demoting live to version 2 failed (live is still version 2 "
         "sending 10% to version 4); live may still send 10% of traffic to version 4"
     )
+
+
+def test_demote_read_back_with_wrong_primary_version_reports_failure():
+    run = Run([alarm("x-errors", "ALARM")])
+    real = run.gw.set_alias
+
+    def set_alias(name, alias, version, routing=None):
+        real(name, alias, version, routing)
+        if routing is None:
+            run.gw.alias = AliasState("3")
+
+    run.gw.set_alias = set_alias
+    exc = stopped(run)
+    assert exc.demote_failed is True
+    assert "failed (live is still version 3 with no routing);" in str(exc)
 
 
 def test_demote_call_error_reports_failure():

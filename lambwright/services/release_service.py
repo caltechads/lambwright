@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
@@ -120,8 +121,9 @@ class ReleaseService:
             ConflictError: If ``expect_live`` does not match, or someone else moved
                 ``live`` during a gradual Promote.
             ReleaseError: If a Secret parameter is missing, the Function or its
-                ``live`` Alias is missing, ``steps`` is invalid, or a gradual
-                Promote has no CloudWatch gateway or was stopped.
+                ``live`` Alias is missing, ``steps`` is invalid, a gradual Promote
+                has a negative or non-finite ``interval`` or no CloudWatch gateway,
+                or it was stopped.
             PreflightError: If Preflight or the alarm check finds errors.
 
         """
@@ -129,6 +131,7 @@ class ReleaseService:
         problems: list[str] = []
         if promote:
             self._check_steps(steps)
+            self._check_interval(steps, interval)
             problems = self._alarm_problems(name, steps, interval)
         self._run_preflight(spec, problems)
         if self._pinner is not None:
@@ -200,10 +203,24 @@ class ReleaseService:
             ]
         errors.extend(extra)
         if errors:
-            msg = self._redact(
-                f"{spec.function_name}: preflight failed: " + "; ".join(errors)
-            )
-            raise PreflightError(msg)
+            raise PreflightError(self._preflight_text(spec.function_name, errors))
+
+    def _preflight_text(self, function_name: str, problems: Sequence[str]) -> str:
+        """
+        Build the one-line ``preflight failed`` message, with secrets redacted.
+
+        Args:
+            function_name: The Lambda function name.
+            problems: Every problem found, in order.
+
+        Returns:
+            ``{function_name}: preflight failed: `` and the problems joined by
+            a semicolon and a space.
+
+        """
+        return self._redact(
+            f"{function_name}: preflight failed: " + "; ".join(problems)
+        )
 
     @staticmethod
     def _check_steps(steps: list[int] | None) -> None:
@@ -221,6 +238,24 @@ class ReleaseService:
             return
         if steps != sorted(set(steps)) or steps[-1] != 100 or steps[0] <= 0:  # noqa: PLR2004
             msg = "steps must increase and end at 100, e.g. 10,50,100"
+            raise ReleaseError(msg)
+
+    @classmethod
+    def _check_interval(cls, steps: list[int] | None, interval: float) -> None:
+        """
+        Refuse a gradual Promote whose interval is not a usable wait.
+
+        Args:
+            steps: The traffic percentages, or ``None`` for an instant Promote.
+            interval: Seconds between Steps; not looked at for an instant Promote.
+
+        Raises:
+            ReleaseError: If the Promote is gradual and ``interval`` is not a
+                finite number of zero or more.
+
+        """
+        if cls._is_gradual(steps) and not (math.isfinite(interval) and interval >= 0):
+            msg = "interval must be a finite number of seconds, zero or more"
             raise ReleaseError(msg)
 
     @staticmethod
@@ -308,8 +343,8 @@ class ReleaseService:
 
         Raises:
             ReleaseError: If ``steps`` is not increasing and ending in 100, a
-                gradual Promote has no CloudWatch gateway, or it was stopped
-                and ``live`` was Demoted.
+                gradual Promote has a negative or non-finite ``interval`` or no
+                CloudWatch gateway, or it was stopped and ``live`` was Demoted.
             PreflightError: If the alarm check refuses a gradual Promote.
             PromoteStoppedError: If an alarm stopped the Promote, or the Demote
                 failed.
@@ -317,11 +352,12 @@ class ReleaseService:
 
         """
         self._check_steps(steps)
+        self._check_interval(steps, interval)
         current = self._gw.get_alias(function_name, LIVE).version
         if current == version:
             self._say(f"{function_name}: live already {version}")
             return
-        if steps is None or not self._is_gradual(steps):
+        if not steps or not self._is_gradual(steps):
             self._gw.set_alias(function_name, LIVE, version)
             self._say(f"{function_name}: live -> {version}")
             return
@@ -331,8 +367,7 @@ class ReleaseService:
                 problems.append(
                     f"version {version} was published, but live did not move"
                 )
-            msg = f"{function_name}: preflight failed: " + "; ".join(problems)
-            raise PreflightError(self._redact(msg))
+            raise PreflightError(self._preflight_text(function_name, problems))
         GradualPromote(
             self._gw,
             self._require_guard(function_name),
