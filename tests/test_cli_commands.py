@@ -4,12 +4,17 @@ Tests for CLI commands with low coverage.
 
 from __future__ import annotations
 
+import inspect
 import json
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
+import pytest
+
 from lambwright.cli.cli import ADS_PROD_AWS_PROFILE, cli
+from lambwright.cli.release import promote, release
+from lambwright.services.release_service import ReleaseService
 
 
 class TestCLIVersion:
@@ -161,3 +166,11 @@ class TestCLIUpdate:
             ["uv", "tool", "install", str(tmp_path / "lambwright-9.9.9.zip")],
             check=True,
         )
+
+
+@pytest.mark.parametrize("command", [release, promote])
+def test_default_interval_is_300(command):
+    """The CLI and the service agree on a 300 second default."""
+    assert {p.name: p.default for p in command.params}["interval"] == 300
+    default = inspect.signature(ReleaseService.promote).parameters["interval"].default
+    assert default == 300
