@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import inspect
 import json
+import sys
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
@@ -162,10 +163,11 @@ class TestCLIUpdate:
             "lambwright/lambwright-9.9.9.zip",
             str(tmp_path / "lambwright-9.9.9.zip"),
         )
-        run_mock.assert_called_once_with(
-            ["uv", "tool", "install", str(tmp_path / "lambwright-9.9.9.zip")],
-            check=True,
-        )
+        command = ["uv", "tool", "install"]
+        if sys.platform == "linux":
+            command.append("--python=python3.12")
+        command.append(str(tmp_path / "lambwright-9.9.9.zip"))
+        run_mock.assert_called_once_with(command, check=True)
 
 
 @pytest.mark.parametrize("command", [release, promote])

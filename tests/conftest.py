@@ -5,9 +5,14 @@ This file contains shared fixtures and configuration that can be used across
 all test files in the project.
 """
 
+import os
 import tempfile
 from pathlib import Path
 from unittest.mock import Mock
+
+# ponytail: default region so boto3.client() can be built in CI, which has no AWS config
+os.environ.setdefault("AWS_DEFAULT_REGION", "us-west-2")
+os.environ.setdefault("AWS_EC2_METADATA_DISABLED", "true")
 
 import pytest
 from click.testing import CliRunner
