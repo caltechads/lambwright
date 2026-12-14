@@ -10,6 +10,7 @@ BITBUCKET_REPO_VISIBILITY := private
 BITBUCKET_REPO_FORK_POLICY := no_public_forks
 BITBUCKET_REPO_MAIN_BRANCH := master
 BITBUCKET_SLACK_WEBHOOK_TITLE := Slack
+# Set BITBUCKET_SLACK_WEBHOOK_URL in the environment; never commit the URL.
 BITBUCKET_SLACK_WEBHOOK_URL ?=
 
 
@@ -116,6 +117,10 @@ create-bitbucket-repo: ## Create Bitbucket repo and Slack push webhook.
 		--language "$(BITBUCKET_REPO_LANGUAGE)"; \
 	if [[ -z "$$BITBUCKET_API_USER" || -z "$$BITBUCKET_API_TOKEN" ]]; then \
 		echo "BITBUCKET_API_USER and BITBUCKET_API_TOKEN are required to create the Slack webhook" >&2; \
+		exit 1; \
+	fi; \
+	if [[ -z "$(BITBUCKET_SLACK_WEBHOOK_URL)" ]]; then \
+		echo "BITBUCKET_SLACK_WEBHOOK_URL is required to create the Slack webhook (set it in the environment)" >&2; \
 		exit 1; \
 	fi; \
 	existing_webhook="$$(curl -fsS -u "$$BITBUCKET_API_USER:$$BITBUCKET_API_TOKEN" "https://api.bitbucket.org/2.0/repositories/$(BITBUCKET_WORKSPACE)/$$repo_slug/hooks" | python3 -c 'import json, sys; data = json.load(sys.stdin); url = "$(BITBUCKET_SLACK_WEBHOOK_URL)"; title = "$(BITBUCKET_SLACK_WEBHOOK_TITLE)"; values = data.get("values", []); print("yes" if any(item.get("description") == title and item.get("url") == url for item in values) else "no")')"; \
