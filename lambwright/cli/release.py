@@ -237,9 +237,22 @@ def promote(environment, config_file, only, target, steps, interval):  # noqa: P
     _run(go, redactor)
 
 
-@cli.command(help="Move live back to the previous (or a named) Version.")
+@cli.command(
+    help=(
+        "Move live back to the previous or a named earlier Version. "
+        "When live is split, return to the Version it already points at."
+    )
+)
 @_apply(_common)
-@click.option("--version", "target", default=None, help="A specific earlier Version.")
+@click.option(
+    "--version",
+    "target",
+    default=None,
+    help=(
+        "An earlier Version. While live is split, demote returns to the "
+        "Version live already points at."
+    ),
+)
 def demote(environment, config_file, only, target):
     """
     Demote the selected Functions.
@@ -248,7 +261,8 @@ def demote(environment, config_file, only, target):
         environment: The Environment name.
         config_file: Path to the configuration file.
         only: Function names to limit to; empty for all.
-        target: A specific earlier Version, or ``None`` for the previous one.
+        target: An earlier Version, or ``None`` for the previous one. While
+            ``live`` is split, the target is the Version ``live`` already points at.
 
     """
     redactor = _Redactor()

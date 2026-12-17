@@ -8,12 +8,15 @@ from typing import TYPE_CHECKING, NoReturn
 
 from lambwright.exc import AlarmReadError, ConflictError, PromoteStoppedError
 from lambwright.services.alias_alarms import format_number
+from lambwright.services.live_move import utc_now
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+    from datetime import datetime
 
     from lambwright.services.alias_alarms import AliasAlarmGuard
     from lambwright.services.gateway import AliasState, LambdaGateway
+    from lambwright.services.live_move import LiveMoveRecorder
 
 #: The Alias a Promote moves.
 LIVE = "live"
@@ -40,6 +43,13 @@ class GradualPromote:
         interval: Seconds to wait after each partial Step.
         say: Writes a progress line.
         sleep: Waits for a number of seconds.
+        revision: The RevisionId the first write sends. Later writes and an
+            automatic Demote send the revision the previous write returned.
+            Empty sends none.
+        recorder: Writes the Live-move tags. ``None`` writes none.
+        clock: Returns the UTC time of a Live move. ``None`` uses
+            ``datetime.now(timezone.utc)``.
+        alias_arn: The Alias ARN from the deciding read. Empty skips the record.
 
     """
 
@@ -55,6 +65,10 @@ class GradualPromote:
         interval: float,
         say: Callable[[str], None],
         sleep: Callable[[float], None],
+        revision: str = "",
+        recorder: LiveMoveRecorder | None = None,
+        clock: Callable[[], datetime] | None = None,
+        alias_arn: str = "",
     ) -> None:
         """
         Keep the collaborators and the plan of this Promote.
@@ -71,6 +85,11 @@ class GradualPromote:
             interval: Seconds to wait after each partial Step.
             say: Writes a progress line.
             sleep: Waits for a number of seconds.
+            revision: The RevisionId the first write sends. Empty sends none.
+            recorder: Writes the Live-move tags. ``None`` writes none.
+            clock: Returns the UTC time of a Live move. ``None`` uses
+                ``datetime.now(timezone.utc)``.
+            alias_arn: The Alias ARN from the deciding read. Empty skips the record.
 
         """
         #: Reads and moves the Alias.
@@ -91,11 +110,19 @@ class GradualPromote:
         self._say = say
         #: Waits for a number of seconds.
         self._sleep = sleep
+        #: RevisionId the next write sends; each successful write replaces it.
+        self._revision = revision
         #: The highest percentage a write was started for; set before the write, so
         #: a failed Demote can over-state the exposure but never under-state it.
         self._pct = 0
         #: Whether a Demote has begun; a run never Demotes twice.
         self._demoting = False
+        #: Records a Live move; ``None`` writes no tags.
+        self._recorder = recorder
+        #: Clock for the Live-move time, read after a successful Alias update.
+        self._clock = clock or utc_now
+        #: Alias ARN from the deciding read; empty skips the record.
+        self._alias_arn = alias_arn
 
     def run(self) -> None:
         """
@@ -121,7 +148,9 @@ class GradualPromote:
                 self._split(pct)
                 self._observe(pct)
             self._pct = 100
-            self._gateway.set_alias(self._fn, LIVE, self._version)
+            self._revision = self._gateway.set_alias(
+                self._fn, LIVE, self._version, revision=self._revision
+            )
         except (ConflictError, PromoteStoppedError):
             raise
         except BaseException as exc:
@@ -129,18 +158,29 @@ class GradualPromote:
                 raise
             self._demote(str(exc) or type(exc).__name__, exc)
             raise
+        else:
+            self._record(self._version, self._stamp())
         self._say(f"{self._fn}: live -> {self._version}")
 
     def _split(self, pct: int) -> None:
         """
         Send ``pct`` percent of ``live``'s traffic to the new Version.
 
+        The write sends the stored revision. A successful write replaces it with
+        the revision the update returns.
+
         Args:
             pct: The percentage for the new Version.
 
         """
         self._pct = pct
-        self._gateway.set_alias(self._fn, LIVE, self._prior, {self._version: pct / 100})
+        self._revision = self._gateway.set_alias(
+            self._fn,
+            LIVE,
+            self._prior,
+            {self._version: pct / 100},
+            revision=self._revision,
+        )
 
     def _observe(self, pct: int) -> None:
         """
@@ -236,7 +276,8 @@ class GradualPromote:
         Point ``live`` back at the prior Version and verify it by reading it.
 
         The progress line is said first, but a failing ``say`` is ignored so the
-        Demote always runs.
+        Demote always runs. The write sends the stored revision. A conflicting
+        revision is raised as itself and is not retried.
 
         Args:
             cause: Why the Promote stopped, for the failure text.
@@ -244,6 +285,7 @@ class GradualPromote:
                 Demote is chained from it.
 
         Raises:
+            ConflictError: If ``live`` changed, so it was not updated.
             PromoteStoppedError: If the Demote failed or was not seen on read-back.
 
         """
@@ -252,14 +294,47 @@ class GradualPromote:
         with contextlib.suppress(Exception):
             self._say(f"{self._fn}: demoting live to version {self._prior}")
         try:
-            self._gateway.set_alias(self._fn, LIVE, self._prior)
+            self._revision = self._gateway.set_alias(
+                self._fn, LIVE, self._prior, revision=self._revision
+            )
+            at = self._stamp()
             found = self._gateway.get_alias(self._fn, LIVE)
+        except ConflictError:
+            raise
         except Exception as exc:  # noqa: BLE001
             failure = self._demote_failed(cause, self._aws_detail(exc))
             raise failure from (exc if original is None else original)
         if found.version != self._prior or found.routing:
             detail = f"live is still {self._describe_alias(found)}"
             raise self._demote_failed(cause, detail) from original
+        self._record(self._prior, at)
+
+    def _stamp(self) -> datetime | None:
+        """
+        Take the Live-move time when a recorder is configured.
+
+        Returns:
+            The clock's UTC time, or ``None`` when this run writes no tags.
+
+        """
+        if self._recorder is None:
+            return None
+        return self._clock()
+
+    def _record(self, version: str, at: datetime | None) -> None:
+        """
+        Record a Live move when this run has a recorder.
+
+        The confirm read inside the recorder is not stored as a revision.
+
+        Args:
+            version: The Version ``live`` was left on.
+            at: The time the Alias update returned. ``None`` skips the record.
+
+        """
+        if self._recorder is None or at is None:
+            return
+        self._recorder.record(self._fn, self._alias_arn, version, at=at)
 
     def _demote_failed(self, cause: str, detail: str) -> PromoteStoppedError:
         """

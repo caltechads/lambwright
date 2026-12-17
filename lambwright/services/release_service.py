@@ -10,13 +10,15 @@ from typing import TYPE_CHECKING
 from lambwright.exc import ConflictError, PreflightError, ReleaseError
 from lambwright.services.alias_alarms import AliasAlarmGuard
 from lambwright.services.gradual_promote import GradualPromote
+from lambwright.services.live_move import LiveMoveRecorder, utc_now
 from lambwright.services.vpc_binding import VpcBindingClassifier
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from datetime import datetime
 
     from lambwright.models.config import FunctionSpec
-    from lambwright.services.gateway import CloudWatchGateway, LambdaGateway
+    from lambwright.services.gateway import AliasState, CloudWatchGateway, LambdaGateway
     from lambwright.services.preflight import Preflight
     from lambwright.services.secret_pinner import SecretPinner
 
@@ -52,6 +54,8 @@ class ReleaseService:
             a default :py:class:`VpcBindingClassifier`.
         cloudwatch: Reads the alarms on the ``live`` Alias for a gradual Promote;
             ``None`` is fine while every Promote is instant.
+        clock: Returns the UTC time of a Live move. ``None`` uses
+            ``datetime.now(timezone.utc)``.
 
     """
 
@@ -65,6 +69,7 @@ class ReleaseService:
         pinner: SecretPinner | None = None,
         classifier: VpcBindingClassifier | None = None,
         cloudwatch: CloudWatchGateway | None = None,
+        clock: Callable[[], datetime] | None = None,
     ) -> None:
         """Store the collaborators."""
         self._gw = gateway
@@ -78,6 +83,10 @@ class ReleaseService:
         self._classifier = classifier or VpcBindingClassifier()
         #: Reads the alarms for a gradual Promote; ``None`` when none is configured.
         self._guard = AliasAlarmGuard(cloudwatch) if cloudwatch is not None else None
+        #: Clock for the Live-move time, read after a successful Alias update.
+        self._clock = clock or utc_now
+        #: Writes Live-move tags after a move that leaves live on one Version.
+        self._recorder = LiveMoveRecorder(gateway, self._say)
 
     def _say(self, text: str) -> None:
         """
@@ -103,7 +112,9 @@ class ReleaseService:
 
         Steps are validated first, then Preflight's read-only checks run (with the
         alarm checks of a gradual Promote merged in), then Secrets are pinned; all
-        happen before any mutating Lambda call.
+        happen before any mutating Lambda call. ``live`` is read once after that
+        and before the image update. ``--expect-live`` compares that Version, and
+        the Promote sends that revision.
 
         Args:
             spec: The Function for the Environment.
@@ -118,8 +129,8 @@ class ReleaseService:
             What happened.
 
         Raises:
-            ConflictError: If ``expect_live`` does not match, or someone else moved
-                ``live`` during a gradual Promote.
+            ConflictError: If ``expect_live`` does not match, or ``live`` changed
+                since the read this command is acting on.
             ReleaseError: If a Secret parameter is missing, the Function or its
                 ``live`` Alias is missing, ``steps`` is invalid, a gradual Promote
                 has a negative or non-finite ``interval`` or no CloudWatch gateway,
@@ -137,11 +148,11 @@ class ReleaseService:
         if self._pinner is not None:
             spec = self._pinner.pin(spec)
         try:
-            previous = self._gw.get_alias(name, LIVE).version
+            previous = self._gw.get_alias(name, LIVE)
         except LookupError as exc:
             raise ReleaseError(str(exc)) from exc
-        if expect_live is not None and previous != expect_live:
-            msg = f"{name}: live is {previous}, expected {expect_live}"
+        if expect_live is not None and previous.version != expect_live:
+            msg = f"{name}: live is {previous.version}, expected {expect_live}"
             raise ConflictError(msg)
         self._say(f"{name}: update code -> {spec.image}")
         self._gw.update_code(name, spec.image)
@@ -151,8 +162,15 @@ class ReleaseService:
         self._gw.wait_version_active(name, version)
         self._say(f"{name}: published version {version}")
         if promote:
-            self.promote(name, version, steps=steps, interval=interval, published=True)
-        return ReleaseResult(name, version, previous, promoted=promote)
+            self.promote(
+                name,
+                version,
+                steps=steps,
+                interval=interval,
+                published=True,
+                alias=previous,
+            )
+        return ReleaseResult(name, version, previous.version, promoted=promote)
 
     def _configure(self, spec: FunctionSpec) -> None:
         """
@@ -319,7 +337,7 @@ class ReleaseService:
             raise ReleaseError(msg)
         return self._guard
 
-    def promote(
+    def promote(  # noqa: PLR0913
         self,
         function_name: str,
         version: str,
@@ -327,6 +345,7 @@ class ReleaseService:
         steps: list[int] | None = None,
         interval: float = 300,
         published: bool = False,
+        alias: AliasState | None = None,
     ) -> None:
         """
         Move ``live`` to ``version``.
@@ -340,6 +359,9 @@ class ReleaseService:
             interval: Seconds between Steps.
             published: ``True`` when a Release just published ``version``, so a
                 refusal says the Version exists.
+            alias: The deciding read. When passed, its Version is the prior and
+                its revision is what the first alias write sends; ``live`` is not
+                read again.
 
         Raises:
             ReleaseError: If ``steps`` is not increasing and ending in 100, a
@@ -348,17 +370,19 @@ class ReleaseService:
             PreflightError: If the alarm check refuses a gradual Promote.
             PromoteStoppedError: If an alarm stopped the Promote, or the Demote
                 failed.
-            ConflictError: If someone else moved ``live`` during the Promote.
+            ConflictError: If ``live`` changed since the deciding read, so it was
+                not updated.
 
         """
         self._check_steps(steps)
         self._check_interval(steps, interval)
-        current = self._gw.get_alias(function_name, LIVE).version
-        if current == version:
+        state = alias if alias is not None else self._gw.get_alias(function_name, LIVE)
+        if state.version == version:
             self._say(f"{function_name}: live already {version}")
             return
         if not steps or not self._is_gradual(steps):
-            self._gw.set_alias(function_name, LIVE, version)
+            self._gw.set_alias(function_name, LIVE, version, revision=state.revision)
+            self._record_live(function_name, state.arn, version, at=self._clock())
             self._say(f"{function_name}: live -> {version}")
             return
         problems = self._alarm_problems(function_name, steps, interval)
@@ -373,16 +397,25 @@ class ReleaseService:
             self._require_guard(function_name),
             function_name=function_name,
             version=version,
-            prior=current,
+            prior=state.version,
             steps=steps,
             interval=interval,
             say=self._say,
             sleep=self._sleep,
+            revision=state.revision,
+            recorder=self._recorder,
+            clock=self._clock,
+            alias_arn=state.arn,
         ).run()
 
     def demote(self, function_name: str, version: str | None = None) -> str:
         """
-        Move ``live`` back, to ``version`` or the Version just before the live one.
+        Move ``live`` back.
+
+        A named Version must not be later than the one ``live`` points at. While
+        ``live`` is split, the target is that Version whether or not one was
+        named, and the split is cleared. Otherwise a named Version is used, or
+        the one just before ``live``. The write sends the revision from that read.
 
         Args:
             function_name: The Lambda function name.
@@ -392,21 +425,76 @@ class ReleaseService:
             The Version now live.
 
         Raises:
-            ReleaseError: If there is no earlier Version.
+            ConflictError: If ``live`` changed since it was read, so it was not
+                updated.
+            ReleaseError: If there is no earlier Version, or the named Version is
+                later than the one ``live`` points at.
 
         """
         state = self._gw.get_alias(function_name, LIVE)
-        target = version
-        if target is None:
-            earlier = [
-                v
-                for v in self._gw.list_versions(function_name)
-                if int(v) < int(state.version)
-            ]
-            if not earlier:
-                msg = f"{function_name}: no version before {state.version}"
-                raise ReleaseError(msg)
-            target = earlier[-1]
-        self._gw.set_alias(function_name, LIVE, target)
+        target = self._demote_target(function_name, state, version)
+        self._gw.set_alias(function_name, LIVE, target, revision=state.revision)
+        self._record_live(function_name, state.arn, target, at=self._clock())
         self._say(f"{function_name}: live -> {target}")
         return target
+
+    def _record_live(
+        self, function_name: str, alias_arn: str, version: str, *, at: datetime
+    ) -> None:
+        """
+        Record a Live move that left ``live`` on one Version.
+
+        Args:
+            function_name: The Lambda function name.
+            alias_arn: The Alias ARN from the deciding read.
+            version: The Version ``live`` was left on.
+
+        Keyword Args:
+            at: The UTC time the Alias update returned.
+
+        Side Effects:
+            May write the Live-move tags on the Function.
+
+        """
+        self._recorder.record(function_name, alias_arn, version, at=at)
+
+    def _demote_target(
+        self,
+        function_name: str,
+        state: AliasState,
+        version: str | None,
+    ) -> str:
+        """
+        Choose the Version a Demote points ``live`` at.
+
+        Args:
+            function_name: The Lambda function name.
+            state: The Alias as it is now.
+            version: A named Version, or ``None`` for the default.
+
+        Returns:
+            The Version to make live.
+
+        Raises:
+            ReleaseError: If there is no earlier Version, or the named Version is
+                later than the one ``live`` points at.
+
+        """
+        if version is not None and int(version) > int(state.version):
+            msg = (
+                f"{function_name}: version {version} is later than live {state.version}"
+            )
+            raise ReleaseError(msg)
+        if state.routing:
+            return state.version
+        if version is not None:
+            return version
+        earlier = [
+            v
+            for v in self._gw.list_versions(function_name)
+            if int(v) < int(state.version)
+        ]
+        if not earlier:
+            msg = f"{function_name}: no version before {state.version}"
+            raise ReleaseError(msg)
+        return earlier[-1]

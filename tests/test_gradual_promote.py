@@ -25,8 +25,13 @@ class Run:
         sleep=None,
         say=None,
         on_sleep=None,
+        revision: str = "",
+        recorder=None,
+        alias_arn: str = "",
+        clock=None,
+        gateway=None,
     ) -> None:
-        self.gw = FakeGateway()
+        self.gw = gateway if gateway is not None else FakeGateway()
         self.cw = FakeCloudWatchGateway(*readings)
         self.sleeps: list[float] = []
         self.said: list[str] = []
@@ -41,6 +46,10 @@ class Run:
             interval=INTERVAL,
             say=say or self._say,
             sleep=sleep or self._sleep,
+            revision=revision,
+            recorder=recorder,
+            alias_arn=alias_arn,
+            clock=clock,
         )
 
     def _say(self, line: str) -> None:
@@ -62,10 +71,12 @@ class Run:
         """Make ``set_alias`` raise ``exc`` whenever ``when(version, routing)``."""
         real = self.gw.set_alias
 
-        def set_alias(name, alias, version, routing=None):
+        def set_alias(*args, **kwargs):
+            version = args[2]
+            routing = args[3] if len(args) > 3 else kwargs.get("routing")
             if when(version, routing):
                 raise exc
-            real(name, alias, version, routing)
+            return real(*args, **kwargs)
 
         self.gw.set_alias = set_alias
 
@@ -358,10 +369,12 @@ def test_demote_read_back_mismatch_reports_failure():
     run = Run([alarm("x-errors", "ALARM")])
     real = run.gw.set_alias
 
-    def set_alias(name, alias, version, routing=None):
-        real(name, alias, version, routing)
+    def set_alias(*args, **kwargs):
+        result = real(*args, **kwargs)
+        routing = args[3] if len(args) > 3 else kwargs.get("routing")
         if routing is None:
             run.gw.alias = AliasState("2", {"4": 0.1})
+        return result
 
     run.gw.set_alias = set_alias
     exc = stopped(run)
@@ -376,10 +389,12 @@ def test_demote_read_back_with_wrong_primary_version_reports_failure():
     run = Run([alarm("x-errors", "ALARM")])
     real = run.gw.set_alias
 
-    def set_alias(name, alias, version, routing=None):
-        real(name, alias, version, routing)
+    def set_alias(*args, **kwargs):
+        result = real(*args, **kwargs)
+        routing = args[3] if len(args) > 3 else kwargs.get("routing")
         if routing is None:
             run.gw.alias = AliasState("3")
+        return result
 
     run.gw.set_alias = set_alias
     exc = stopped(run)
@@ -442,6 +457,70 @@ def test_failing_demoting_line_still_demotes_on_alarm_stop():
     )
     assert run.gw.alias == AliasState("2")
     assert len(run.demotes()) == 1
+
+
+def _attempts(run: Run) -> list[tuple]:
+    """Record each ``set_alias`` as ``(version, routing)`` and forward it."""
+    seen: list[tuple] = []
+    real = run.gw.set_alias
+
+    def set_alias(*args, **kwargs):
+        routing = args[3] if len(args) > 3 else kwargs.get("routing")
+        seen.append((args[2], routing))
+        return real(*args, **kwargs)
+
+    run.gw.set_alias = set_alias
+    return seen
+
+
+def test_later_step_sends_the_revision_the_previous_write_returned():
+    run = Run([alarm()], steps=[10, 100], revision="r0")
+    real = run.gw.get_alias
+
+    def get_alias(name, alias):
+        state = real(name, alias)
+        stolen = AliasState(
+            state.version,
+            dict(state.routing),
+            revision="r-stolen",
+            arn=state.arn,
+        )
+        run.gw.alias = stolen
+        return stolen
+
+    run.gw.get_alias = get_alias
+    run.promote.run()
+    assert run.gw.get_count == 1
+    assert run.gw.revisions == ["r0", "r1"]
+
+
+def test_precondition_failure_on_the_first_step_does_not_demote():
+    run = Run([alarm()], revision="r0")
+    run.gw.reject_revision = "r0"
+    attempts = _attempts(run)
+    with pytest.raises(ConflictError):
+        run.promote.run()
+    assert attempts == [("2", {"4": 0.1})]
+
+
+def test_precondition_failure_on_the_next_step_does_not_demote():
+    run = Run([alarm()], steps=[10, 100], revision="r0")
+    run.gw.reject_revision = "r1"
+    attempts = _attempts(run)
+    with pytest.raises(ConflictError):
+        run.promote.run()
+    assert attempts == [("2", {"4": 0.1}), ("4", None)]
+    assert run.gw.alias.version == "2"
+    assert run.gw.alias.routing == {"4": 0.1}
+
+
+def test_precondition_failure_on_automatic_demote_is_a_conflict():
+    run = Run([alarm("x-errors", "ALARM")], revision="r0")
+    run.gw.reject_revision = "r1"
+    with pytest.raises(ConflictError):
+        run.promote.run()
+    assert run.gw.alias.version == "2"
+    assert run.gw.alias.routing == {"4": 0.1}
 
 
 def test_failing_demoting_line_still_demotes_on_lambda_error():

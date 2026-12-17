@@ -116,11 +116,14 @@ limits).
 
 **The Demote goes to the Version ``live`` had before this Promote began.** ``promote`` reads
 the Alias at its start and keeps that Version. A Demote restores the Alias to it and clears
-``routing_config``, with one ``update_alias`` call (the same call ``demote`` makes). It does
-not use ``demote()``'s "highest Version below live" rule, because a Version that lambwright
-did not publish could sit between the prior Version and the new one. If the Alias already
-carried routing when the Promote began (a crashed earlier run), the recorded Version is the
-Alias's primary Version, and the Demote clears the routing.
+``routing_config``, with one ``update_alias`` call (the same call ``demote`` makes). While
+``live`` is split, the ``demote`` command uses that same target: the Version the Alias
+already points at, whether or not a Version was named. With no split and no Version named,
+``demote`` still uses the highest Version below live. The automatic Demote does not call
+that rule, because a Version that lambwright did not publish could sit between the prior
+Version and the new one. If the Alias already carried routing when the Promote began (a
+crashed earlier run), the recorded Version is the Alias's primary Version, and the Demote
+clears the routing.
 
 **The Demote is checked by reading ``live`` back.** The gateway clears routing by sending an
 empty ``AdditionalVersionWeights``, and the code comment on ``set_alias`` records that this
@@ -129,9 +132,9 @@ and report success. After the ``update_alias`` the execution object reads ``live
 treats a primary Version other than the prior one, or any remaining routing, as a failed
 Demote (the failure message below). The read-back is one more ``get_alias``.
 
-**It is a Demote, not a "rollback".** The glossary defines **Demote** as promoting ``live``
-back to an earlier Version, which is exactly this, with an explicit target. "Rollback" stays
-on the glossary's avoid list, and messages say "demoted".
+**It is a Demote, not a "rollback".** The glossary defines **Demote** as a Promote aimed at
+an earlier Version or, while ``live`` is split, at the Version the Alias already points at.
+"Rollback" stays on the glossary's avoid list, and messages say "demoted".
 
 **What the failure says, and the exit code.** The Promote ends with ``ReleaseError`` (exit
 1, release failure). A ``release`` of several Functions stops at that Function, as it does at

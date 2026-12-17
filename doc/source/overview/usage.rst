@@ -53,24 +53,25 @@ Project Commands
 ----------------
 
 These commands read ``lambwright.yml``. ``validate``, ``plan``, ``status``,
-``release``, ``promote`` and ``demote`` take an Environment and share the option
-``--config`` (default ``lambwright.yml``). ``${env.X}`` values come from the
-``env_files`` the configuration names (see :doc:`/overview/secrets`); there is no
-``--env-file`` option. ``schema`` takes neither. ``plan``, ``status``, ``release``,
-``promote`` and ``demote`` also take ``--function`` (repeatable) to limit the
-Functions. Exit codes: 0 ok, 1 failure, 2 bad
-configuration or a failed check (including a Preflight failure in ``release``),
-3 timeout, 4 conflict.
+``show``, ``release``, ``promote`` and ``demote`` take an Environment and share
+the option ``--config`` (default ``lambwright.yml``). ``${env.X}`` values come
+from the ``env_files`` the configuration names (see :doc:`/overview/secrets`);
+there is no ``--env-file`` option. ``schema`` takes neither. ``plan``,
+``status``, ``show``, ``release``, ``promote`` and ``demote`` also take
+``--function`` (repeatable) to limit the Functions. Exit codes: 0 ok, 1
+failure, 2 bad configuration or a failed check (including a Preflight failure
+in ``release``), 3 timeout, 4 conflict.
 
 .. note::
 
-   ``promote``, ``demote`` and ``status`` resolve the whole configuration only to
-   compute the Function names. When the file uses ``${terraform.*}`` they read the
-   Terraform state (with the credentials of ``terraform.profile``). They read the Env
-   files only when ``image`` or a selected Function's settings use ``${env.X}``; a
-   Secret's ``${env.X}`` is never read by them. For an incident rollback this means an
-   expired state-bucket session, or, in that case, a machine without the git-ignored Env
-   file, makes ``demote`` fail (exit 2) until it is fixed.
+   ``promote``, ``demote``, ``status`` and ``show`` resolve the whole
+   configuration only to compute the Function names. When the file uses
+   ``${terraform.*}`` they read the Terraform state (with the credentials of
+   ``terraform.profile``). They read the Env files only when ``image`` or a
+   selected Function's settings use ``${env.X}``; a Secret's ``${env.X}`` is
+   never read by them. For an incident rollback this means an expired
+   state-bucket session, or, in that case, a machine without the git-ignored
+   Env file, makes ``demote`` fail (exit 2) until it is fixed.
 
 validate
 ^^^^^^^^
@@ -142,7 +143,54 @@ status
 
 For each Function, prints the live Version, the Alias routing, the image (``-`` when
 it cannot be read) and the published Versions. With ``--output json`` it prints a
-JSON list.
+JSON list. This stays the one-line view.
+
+show
+^^^^
+
+.. code-block:: bash
+
+    lambwright show test
+    lambwright show test --function hello
+
+Opens a read-only screen for one Environment. It takes one snapshot, then three
+panes: Functions, Versions and the open Version. The screen opens on the
+``live`` Version of the first Function, or the newest Version when that Alias
+is missing. Versions are newest first, with the published time, a ``live``
+badge on the Alias primary, and a weight such as ``40%`` on the extra Version
+while Live is split. The open Version shows its image, configuration and
+environment. ``Code.ImageUri`` is shown only when it differs from
+``Code.ResolvedImageUri``.
+
+A Secret row always shows the key and the pin ``ssm:<path>:<n>``. Every other
+environment value is ``***``. ``s`` reveals every Secret on the open Version:
+plaintext is shown, and a failed pin keeps the pin and shows that key's error.
+Changing Function or Version turns reveal off.
+
+``z`` toggles the published time and the Live-move time between UTC
+(``YYYY-MM-DDTHH:MM:SSZ``) and the same clock in the machine's local zone. The
+label is ``UTC`` or the zone key, and the choice stays as you move between
+Functions and Versions.
+
+A Live move (the time, and the caller when one was recorded) is shown only on
+the Version the ``live`` Alias points at, and only when the tag names that
+Version. During a split the extra Version has no Live move. A missing caller
+shows the time and no caller. An unreadable record is hidden. ``AccessDenied``
+on ``lambda:ListTags`` is a hidden record, not a failed Function.
+
+Up and down move the focused list. Tab moves among the three panes. ``q`` quits
+with exit 0, including when a row has an error.
+
+When ``stdin`` or ``stdout`` is not a terminal, ``show`` exits 2 before the
+snapshot. The message is ``show needs a terminal; use lambwright status``.
+
+``show`` takes the same ``--config`` and ``--function`` as ``status``. It needs
+``lambda:GetFunction`` and ``lambda:ListTags`` on the Function. Reveal also
+needs ``ssm:GetParameters`` and ``kms:Decrypt``, the reads
+:doc:`/overview/secrets` already gives ``release``.
+
+It does not show logs, metrics, alarms or Triggers, does not diff against
+``lambwright.yml``, and does not Release or Promote.
 
 release
 ^^^^^^^

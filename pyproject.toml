@@ -24,13 +24,14 @@ classifiers = [
 ]
 dependencies = [
   "boto3>=1.43.29",
-  "botocraft>=0.37.5",
+  "botocraft>=0.38.1",
   "pyyaml>=6.0",
   "click >= 8.1.7",
   "rich >= 13.8.1",
   "semver>=3.0.4",
   "pydantic >= 2.10.6",
   "pydantic-settings >= 2.5.2",
+  "textual>=8.2.8",
 ]
 
 [dependency-groups]

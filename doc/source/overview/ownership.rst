@@ -19,6 +19,17 @@ If you want to change memory, timeout or an environment variable, edit ``lambwri
 and Release. **Do not edit Terraform.** Terraform will not apply the change and does
 not know about it.
 
+.. warning::
+
+   Lambwright owns moving ``live``. Point it at a Version from the console, the AWS CLI,
+   or boto3 only in an emergency.
+
+   Lambwright does not undo that move. The Live-move tags still name the last lambwright
+   move, and ``show`` hides them once that Version is no longer ``live``, so the screen
+   shows no Live move. The alarms still watch the Alias. The next Promote or Demote
+   overwrites the Alias and both tags. Terraform leaves the Alias where the emergency
+   move put it.
+
 Why not let Terraform do all of it?
 -----------------------------------
 
@@ -99,6 +110,23 @@ Ownership table
    does not look at whether they exist or whether the Function can use them. If a
    bound Function cannot start or cannot reach a service, look at the Terraform side
    first. See :doc:`/overview/project_file` for the ``vpc:`` block.
+
+The Live-move record
+--------------------
+
+A Live move is two tags on the Function. ``lambwright:live`` is the Version ARN, a space,
+and the UTC time ``YYYY-MM-DDTHH:MM:SSZ``. ``lambwright:actor`` is the caller ARN. Lambwright
+writes them after the Alias update that leaves ``live`` on one Version. A failed tag does
+not undo the Alias. When the caller cannot be read, ``lambwright:actor`` is removed first
+and ``lambwright:live`` is written only if that removal succeeds.
+
+``demote``, ``promote`` and ``release`` need ``lambda:TagResource`` and
+``lambda:UntagResource`` on the Function, and ``sts:GetCallerIdentity`` with ``Resource``
+``*``.
+
+The module's ``ignore_changes`` must already list ``tags["lambwright:live"]`` and
+``tags["lambwright:actor"]`` before the first Live move. A key missing from that list lets
+the next apply delete the record.
 
 Common questions
 ----------------

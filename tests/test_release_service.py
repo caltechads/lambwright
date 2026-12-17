@@ -127,6 +127,30 @@ def test_expect_live_mismatch_writes_nothing():
     with pytest.raises(ConflictError):
         svc(gw).release(SPEC, expect_live="1")
     assert gw.calls == []
+    assert gw.revisions == []
+
+
+def test_release_promote_sends_the_revision_from_before_the_image_update():
+    gw = FakeGateway()
+    gw.alias = AliasState("2", revision="r-before")
+    real = gw.get_alias
+
+    def get_alias(name, alias):
+        state = real(name, alias)
+        gw.alias = AliasState(
+            state.version,
+            dict(state.routing),
+            revision="r-during",
+            arn=state.arn,
+        )
+        if gw.get_count == 1:
+            return state
+        return gw.alias
+
+    gw.get_alias = get_alias
+    svc(gw).release(SPEC)
+    assert gw.get_count == 1
+    assert gw.revisions == ["r-before"]
 
 
 def test_gradual_promote_shifts_then_clears_routing():
@@ -152,6 +176,49 @@ def test_demote_goes_to_previous_and_stops_at_first():
     assert svc(gw).demote("f") == "1"
     with pytest.raises(ReleaseError):
         svc(gw).demote("f")
+
+
+def test_demote_refuses_a_later_version():
+    gw = FakeGateway()
+    with pytest.raises(ReleaseError, match="version 3 is later than live 2"):
+        svc(gw).demote("f", "3")
+    assert gw.calls == []
+
+
+def test_demote_sends_the_revision_it_read():
+    gw = FakeGateway()
+    gw.versions = ["1", "2", "3"]
+    gw.alias = AliasState("2", {"3": 0.4}, revision="r-split")
+    assert svc(gw).demote("f") == "2"
+    assert gw.revisions == ["r-split"]
+    assert gw.calls == [("alias", "2", None)]
+
+
+def test_demote_during_a_split_returns_to_the_primary():
+    gw = FakeGateway()
+    gw.versions = ["1", "2", "3"]
+    gw.alias = AliasState("2", {"3": 0.4})
+    assert svc(gw).demote("f") == "2"
+    assert gw.calls == [("alias", "2", None)]
+    assert gw.alias == AliasState("2")
+
+
+def test_named_demote_during_a_split_returns_to_the_primary():
+    gw = FakeGateway()
+    gw.versions = ["1", "2", "3"]
+    gw.alias = AliasState("2", {"3": 0.4})
+    assert svc(gw).demote("f", "1") == "2"
+    assert gw.alias == AliasState("2")
+    assert gw.calls == [("alias", "2", None)]
+
+
+def test_demote_refuses_a_later_version_during_a_split():
+    gw = FakeGateway()
+    gw.alias = AliasState("2", {"3": 0.4})
+    with pytest.raises(ReleaseError, match="version 4 is later than live 2"):
+        svc(gw).demote("f", "4")
+    assert gw.calls == []
+    assert gw.alias == AliasState("2", {"3": 0.4})
 
 
 def test_resolve_fills_placeholders_and_overrides():

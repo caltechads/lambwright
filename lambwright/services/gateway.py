@@ -4,7 +4,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, Protocol
+
+from lambwright.models.inspection import (
+    SecretRead,
+    VersionFact,
+    VersionListing,
+    VersionView,
+)
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -21,6 +29,35 @@ class AliasState:
     version: str
     #: Extra Versions and their traffic weight (0-1); empty unless shifting.
     routing: dict[str, float] = field(default_factory=dict)
+    #: The RevisionId from the last read or write; empty when Lambda sent none.
+    revision: str = ""
+    #: The Alias ARN; empty when it was not read.
+    arn: str = ""
+
+
+#: Colon-separated parts in ``arn:aws:lambda:region:account:function:name``.
+FUNCTION_ARN_PARTS = 7
+
+#: Index of the ``function`` segment in a split ARN.
+FUNCTION_ARN_TYPE = 5
+
+
+def unqualified_function_arn(arn: str) -> str:
+    """
+    Drop a version or alias qualifier from a function ARN.
+
+    Args:
+        arn: A function ARN, with or without a qualifier.
+
+    Returns:
+        The first seven parts when ``arn`` is a qualified function ARN;
+        ``arn`` unchanged otherwise.
+
+    """
+    parts = arn.split(":")
+    if len(parts) > FUNCTION_ARN_PARTS and parts[FUNCTION_ARN_TYPE] == "function":
+        return ":".join(parts[:FUNCTION_ARN_PARTS])
+    return arn
 
 
 @dataclass(frozen=True)
@@ -29,8 +66,8 @@ class LiveConfiguration:
 
     #: The Version read; ``$LATEST``.
     version: str
-    #: The Image URI, or ``None`` when botocraft cannot read it (it only exposes
-    #: ``GetFunctionConfiguration``, which has no Image URI).
+    #: The Image URI. ``get_live_configuration`` leaves this ``None``; the URI
+    #: is on ``Code``, which that read does not return.
     image_uri: str | None
     #: The container command override.
     command: list[str]
@@ -87,7 +124,18 @@ class LambdaGateway(Protocol):
         """Block until a published Version is Active."""
 
     def get_alias(self, function_name: str, alias: str) -> AliasState:
-        """Read an Alias."""
+        """
+        Read an Alias.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+
+        Returns:
+            Where the Alias points, including its ARN and revision. A missing
+            ``RevisionId`` is ``""``.
+
+        """
 
     def set_alias(
         self,
@@ -95,8 +143,69 @@ class LambdaGateway(Protocol):
         alias: str,
         version: str,
         routing: dict[str, float] | None = None,
-    ) -> None:
-        """Point an Alias at a Version, with optional weighted routing."""
+        *,
+        revision: str = "",
+    ) -> str:
+        """
+        Point an Alias at a Version, with optional weighted routing.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+            version: The Version the Alias points at.
+            routing: Extra Version weights, or ``None`` to clear them.
+
+        Keyword Args:
+            revision: The ``RevisionId`` to send. Empty sends none.
+
+        Raises:
+            ConflictError: The Alias changed, so it was not updated.
+
+        Returns:
+            The ``RevisionId`` of the updated Alias.
+
+        """
+
+    def tag_keys(self, function_arn: str, tags: dict[str, str]) -> None:
+        """
+        Set the given tags on a Function, leaving every other tag alone.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+            tags: The keys to set. No other key is sent.
+
+        """
+
+    def untag_keys(self, function_arn: str, keys: list[str]) -> None:
+        """
+        Remove the given tag keys from a Function.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+            keys: The keys to remove. No other key is sent.
+
+        """
+
+    def list_tags(self, function_arn: str) -> dict[str, str]:
+        """
+        Read the tags on a Function.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+
+        Returns:
+            The tags. Empty when Lambda denies ``lambda:ListTags``.
+
+        """
+
+    def caller_arn(self) -> str | None:
+        """
+        Read the ARN of the credentials making this call.
+
+        Returns:
+            The caller ARN, or ``None`` when it cannot be read or is empty.
+
+        """
 
     def list_versions(self, function_name: str) -> list[str]:
         """Return published Version numbers, ascending, without ``$LATEST``."""
@@ -147,17 +256,21 @@ class BotocraftGateway:
         from botocraft.services.lambda_ import LambdaAlias, LambdaFunction  # noqa: PLC0415
 
         session = boto3.Session(profile_name=profile, region_name=region)
+        #: Session for the caller identity and the Lambda tag client.
+        self._session = session
         self._fns = LambdaFunction.objects.using(session)
         self._aliases = LambdaAlias.objects.using(session)
+        #: Lambda client for tag calls. ``LambdaFunction.Tags`` is not assigned.
+        self._lambda = session.client("lambda")
         #: Most polls after a VPC binding change; ``None`` defers to ``Settings``.
         self._vpc_wait_attempts = vpc_wait_attempts
 
     def _fn(self, function_name: str):
-        fn = self._fns.get(function_name)
-        if fn is None:
+        response = self._fns.get(function_name)
+        if response is None:
             msg = f"function {function_name} does not exist (has Terraform created it?)"
             raise LookupError(msg)
-        return fn
+        return response.Configuration
 
     def _alias(self, function_name: str, alias: str):
         from botocore.exceptions import ClientError  # noqa: PLC0415
@@ -306,11 +419,27 @@ class BotocraftGateway:
         self._fn(function_name).wait_until_version_active(Qualifier=version)
 
     def get_alias(self, function_name: str, alias: str) -> AliasState:
-        """Read an Alias."""
+        """
+        Read an Alias.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+
+        Returns:
+            Where the Alias points, including its ARN and revision. A missing
+            ``RevisionId`` is ``""``.
+
+        """
         found = self._alias(function_name, alias)
         cfg = found.RoutingConfig
         weights = cfg.AdditionalVersionWeights if cfg else None
-        return AliasState(str(found.FunctionVersion), dict(weights or {}))
+        return AliasState(
+            str(found.FunctionVersion),
+            dict(weights or {}),
+            revision=found.RevisionId or "",
+            arn=found.AliasArn or "",
+        )
 
     def alias_model(
         self,
@@ -318,18 +447,25 @@ class BotocraftGateway:
         alias: str,
         version: str,
         routing: dict[str, float] | None,
+        *,
+        revision: str = "",
     ):
         """
         Build the minimal model sent to ``update_alias``.
 
         Routing is always sent, as ``{}`` to clear it: omitting it would leave the
         old weights in place.  Unconfirmed against AWS whether ``{}`` is accepted.
+        ``RevisionId`` is set only when ``revision`` is non-empty: botocraft
+        forwards every field that is not ``None``, including an empty string.
 
         Args:
             function_name: The Lambda function name.
             alias: The Alias name.
             version: The Version the Alias points at.
             routing: Extra Version weights, or ``None`` to clear.
+
+        Keyword Args:
+            revision: The ``RevisionId`` to send. Empty leaves the field unset.
 
         Returns:
             A ``LambdaAlias`` with only the fields to send.
@@ -340,7 +476,7 @@ class BotocraftGateway:
             LambdaAliasRoutingConfig,
         )
 
-        return LambdaAlias(
+        model = LambdaAlias(
             FunctionName=function_name,
             Name=alias,
             FunctionVersion=version,
@@ -348,6 +484,9 @@ class BotocraftGateway:
                 AdditionalVersionWeights=routing or {}
             ),
         )
+        if revision:
+            model.RevisionId = revision
+        return model
 
     def set_alias(
         self,
@@ -355,10 +494,144 @@ class BotocraftGateway:
         alias: str,
         version: str,
         routing: dict[str, float] | None = None,
-    ) -> None:
-        """Point an Alias at a Version, with optional weighted routing."""
+        *,
+        revision: str = "",
+    ) -> str:
+        """
+        Point an Alias at a Version, with optional weighted routing.
+
+        The ``RevisionId`` sent is ``revision``, the one the caller is still
+        acting on, not the revision just read to confirm the Alias exists.
+
+        Args:
+            function_name: The Lambda function name.
+            alias: The Alias name.
+            version: The Version the Alias points at.
+            routing: Extra Version weights, or ``None`` to clear them.
+
+        Keyword Args:
+            revision: The ``RevisionId`` to send. Empty sends none.
+
+        Raises:
+            ConflictError: Lambda rejected the write because the Alias changed.
+            LookupError: The Alias does not exist.
+
+        Returns:
+            The ``RevisionId`` Lambda assigned to the updated Alias.
+
+        """
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        from lambwright.exc import ConflictError  # noqa: PLC0415
+
         self._alias(function_name, alias)  # fail clearly if it is missing
-        self._aliases.update(self.alias_model(function_name, alias, version, routing))
+        try:
+            updated = self._aliases.update(
+                self.alias_model(
+                    function_name, alias, version, routing, revision=revision
+                )
+            )
+        except ClientError as err:
+            code = err.response.get("Error", {}).get("Code")
+            if code != "PreconditionFailedException":
+                raise
+            msg = f"{function_name}: live was changed, so it was not updated"
+            raise ConflictError(msg) from err
+        return updated.RevisionId or ""
+
+    def tag_keys(self, function_arn: str, tags: dict[str, str]) -> None:
+        """
+        Set the given tags on a Function, leaving every other tag alone.
+
+        A qualified ARN is cut to the unqualified Function ARN before the call.
+        Only the keys in ``tags`` are sent.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+            tags: The keys to set.
+
+        Side Effects:
+            Calls Lambda ``tag_resource``.
+
+        Raises:
+            ClientError: Lambda rejected the tag change.
+
+        """
+        self._lambda.tag_resource(
+            Resource=unqualified_function_arn(function_arn),
+            Tags=tags,
+        )
+
+    def untag_keys(self, function_arn: str, keys: list[str]) -> None:
+        """
+        Remove the given tag keys from a Function.
+
+        A qualified ARN is cut to the unqualified Function ARN before the call.
+        Only ``keys`` are sent.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+            keys: The keys to remove.
+
+        Side Effects:
+            Calls Lambda ``untag_resource``.
+
+        Raises:
+            ClientError: Lambda rejected the tag removal.
+
+        """
+        self._lambda.untag_resource(
+            Resource=unqualified_function_arn(function_arn),
+            TagKeys=keys,
+        )
+
+    def list_tags(self, function_arn: str) -> dict[str, str]:
+        """
+        Read the tags on a Function.
+
+        Args:
+            function_arn: The Function ARN, with or without a qualifier.
+
+        Returns:
+            The tags. Empty when Lambda denies ``lambda:ListTags``.
+
+        Raises:
+            ClientError: The read failed for a reason other than
+                ``AccessDeniedException``.
+
+        """
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        try:
+            found = self._lambda.list_tags(
+                Resource=unqualified_function_arn(function_arn)
+            )
+        except ClientError as err:
+            code = err.response.get("Error", {}).get("Code")
+            if code != "AccessDeniedException":
+                raise
+            return {}
+        return dict(found.get("Tags") or {})
+
+    def caller_arn(self) -> str | None:
+        """
+        Read the ARN of the credentials making this call.
+
+        Returns:
+            The ``Arn`` from ``GetCallerIdentity``, or ``None`` when the call
+            fails or the ARN is empty.
+
+        """
+        from botocore.exceptions import BotoCoreError, ClientError  # noqa: PLC0415
+        from botocraft.services.sts import CallerIdentity  # noqa: PLC0415
+
+        try:
+            identity = CallerIdentity.objects.using(self._session).get()
+        except (ClientError, BotoCoreError):
+            return None
+        if identity is None or not identity.Arn:
+            return None
+        return identity.Arn
 
     def list_versions(self, function_name: str) -> list[str]:
         """Return published Version numbers, ascending, without ``$LATEST``."""
@@ -369,16 +642,49 @@ class BotocraftGateway:
         ]
         return [str(n) for n in sorted(found)]
 
+    def list_version_facts(self, function_name: str) -> VersionListing:
+        """
+        List published Versions and the time each was published.
+
+        ``list_versions`` stays number-only. This read keeps ``LastModified``.
+
+        Args:
+            function_name: The Lambda function name.
+
+        Side Effects:
+            Calls Lambda ``ListVersionsByFunction``.
+
+        Raises:
+            ValueError: A published Version's ``LastModified`` is not a timestamp.
+
+        Returns:
+            Published Versions, without ``$LATEST``, and the Function ARN.
+            The order is Lambda's order.
+
+        """
+        versions: list[VersionFact] = []
+        function_arn = ""
+        for item in self._fns.versions(function_name):
+            if item.FunctionArn:
+                function_arn = unqualified_function_arn(str(item.FunctionArn))
+            if not item.Version or item.Version == "$LATEST":
+                continue
+            versions.append(
+                VersionFact(str(item.Version), _published(str(item.LastModified)))
+            )
+        return VersionListing(tuple(versions), function_arn)
+
     def function_exists(self, function_name: str) -> bool:
         """Say whether a Function exists."""
         from botocore.exceptions import ClientError  # noqa: PLC0415
 
         try:
-            return self._fns.get(function_name) is not None
+            found = self._fns.get(function_name)
         except ClientError as err:
             if err.response.get("Error", {}).get("Code") == "ResourceNotFoundException":
                 return False
             raise
+        return found is not None and found.Configuration is not None
 
     def list_function_names(self, prefix: str) -> list[str]:
         """Return the names of Functions whose name starts with ``prefix``."""
@@ -400,8 +706,8 @@ class BotocraftGateway:
             function_name: The Lambda function name.
 
         Returns:
-            The fields Release sets.  ``image_uri`` is always ``None``: botocraft
-            reads only ``GetFunctionConfiguration``, which does not return it.
+            The fields Release sets.  ``image_uri`` is ``None``: this read returns
+            ``Configuration`` and does not include ``Code``.
 
         Raises:
             LookupError: If the Function does not exist.
@@ -441,12 +747,123 @@ class BotocraftGateway:
 
         """
         version = str(self._alias(function_name, alias).FunctionVersion)
-        fn = self._fns.get(function_name, Qualifier=version)
-        if fn is None:
+        response = self._fns.get(function_name, Qualifier=version)
+        if response is None or response.Configuration is None:
             msg = f"version {version} of {function_name} does not exist"
             raise LookupError(msg)
+        fn = response.Configuration
         variables = fn.Environment.Variables if fn.Environment else None
         return dict(variables or {})
+
+    def get_version_view(self, function_name: str, number: str) -> VersionView:
+        """
+        Read one Version's image and configuration.
+
+        Args:
+            function_name: The Lambda function name.
+            number: The published Version number.
+
+        Side Effects:
+            Calls Lambda ``GetFunction`` for that Version.
+
+        Returns:
+            The image and configuration. ``error`` is set when the Version
+            cannot be read. ``Code.Location`` is not read.
+
+        """
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        try:
+            response = self._fns.get(function_name, Qualifier=number)
+        except ClientError as err:
+            return VersionView(error=_aws_message(err))
+        if response is None or response.Configuration is None:
+            return VersionView(
+                error=f"version {number} of {function_name} does not exist"
+            )
+        return _version_view(response.Configuration, response.Code)
+
+
+def _published(value: str) -> datetime:
+    """
+    Parse a Lambda ``LastModified`` timestamp.
+
+    Args:
+        value: ``YYYY-MM-DDTHH:MM:SS.fff+0000``, as Lambda sends it.
+
+    Raises:
+        ValueError: ``value`` is not a timestamp, or it has no timezone.
+
+    Returns:
+        The same moment as an aware UTC time.
+
+    """
+    parsed = datetime.fromisoformat(value)
+    if parsed.tzinfo is None:
+        msg = f"LastModified {value!r} has no timezone"
+        raise ValueError(msg)
+    return parsed.astimezone(timezone.utc)
+
+
+def _aws_message(err: BaseException) -> str:
+    """
+    Return the message Lambda put on a client error.
+
+    Args:
+        err: The error from botocore.
+
+    Returns:
+        ``Error.Message`` when it is present, otherwise ``str(err)``.
+
+    """
+    response = getattr(err, "response", None)
+    if isinstance(response, dict):
+        error = response.get("Error")
+        if isinstance(error, dict):
+            message = error.get("Message")
+            if message:
+                return str(message)
+    return str(err)
+
+
+def _version_view(configuration: Any, code: Any) -> VersionView:
+    """
+    Copy the image and configuration off a GetFunction response.
+
+    Args:
+        configuration: The ``Configuration`` member.
+        code: The ``Code`` member, or ``None``.
+
+    Returns:
+        The view. ``Code.Location`` is not read.
+
+    """
+    image = configuration.ImageConfigResponse
+    command = image.ImageConfig.Command if image and image.ImageConfig else None
+    storage = configuration.EphemeralStorage
+    if configuration.Environment is None:
+        variables = None
+    else:
+        variables = configuration.Environment.Variables
+    vpc = configuration.VpcConfig
+    resolved = ""
+    raw = ""
+    if code is not None:
+        resolved = code.ResolvedImageUri or ""
+        raw = code.ImageUri or ""
+    size = int(storage.Size) if storage and storage.Size else 512
+    return VersionView(
+        resolved_image_uri=resolved,
+        image_uri=raw,
+        description=configuration.Description or "",
+        command=tuple(command or ()),
+        memory=int(configuration.MemorySize or 0),
+        timeout=int(configuration.Timeout or 0),
+        ephemeral_storage=size,
+        subnets=tuple(vpc.SubnetIds or ()) if vpc else (),
+        security_groups=tuple(vpc.SecurityGroupIds or ()) if vpc else (),
+        environment=dict(variables or {}),
+    )
 
 
 _ECR_IMAGE = re.compile(
@@ -849,6 +1266,20 @@ class ParameterGateway(Protocol):
 
         """
 
+    def reveal_value(self, name: str, version: int | None) -> SecretRead:
+        """
+        Read one decrypted Parameter, or the text of why that read failed.
+
+        Args:
+            name: The Parameter name.
+            version: The pinned version, or ``None`` for an unpinned path.
+
+        Returns:
+            The decrypted value with ``failed`` false, or the error text with
+            ``failed`` true. This does not raise ``ConfigurationError``.
+
+        """
+
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """
         Create or overwrite a SecureString under a KMS key.
@@ -936,6 +1367,21 @@ class LazyParameterGateway:
 
         """
         return self._gateway().get_version(name, version)
+
+    def reveal_value(self, name: str, version: int | None) -> SecretRead:
+        """
+        Read one decrypted Parameter, or the text of why that read failed.
+
+        Args:
+            name: The Parameter name.
+            version: The pinned version, or ``None`` for an unpinned path.
+
+        Returns:
+            The decrypted value with ``failed`` false, or the error text with
+            ``failed`` true.
+
+        """
+        return self._gateway().reveal_value(name, version)
 
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """
@@ -1095,6 +1541,36 @@ class BotocraftParameterGateway:
         """
         return self._read(f"{name}:{version}", name)
 
+    def reveal_value(self, name: str, version: int | None) -> SecretRead:
+        """
+        Read one decrypted Parameter, or the text of why that read failed.
+
+        Calls the SSM client's ``get_parameters`` with ``WithDecryption``.
+        A missing path and a missing version stay distinct, and this never
+        raises ``ConfigurationError``. ``failed`` is true for every error text.
+
+        Args:
+            name: The Parameter name.
+            version: The pinned version, or ``None`` for an unpinned path.
+
+        Returns:
+            The decrypted value, or ``Parameter does not exist.``,
+            ``Parameter version {n} does not exist.``, or the AWS error's
+            ``Error.Message`` unchanged.
+
+        """
+        from botocore.exceptions import ClientError  # noqa: PLC0415
+
+        selector = name if version is None else f"{name}:{version}"
+        try:
+            body = self._params.client.get_parameters(
+                Names=[selector],
+                WithDecryption=True,
+            )
+        except ClientError as err:
+            return _reveal_client_error(err)
+        return _reveal_body(body, selector, version)
+
     def put(self, name: str, value: str, kms_key_arn: str) -> int:
         """
         Create the Parameter, or overwrite it, encrypted under ``kms_key_arn``.
@@ -1138,3 +1614,70 @@ class BotocraftParameterGateway:
             self._params.delete(name)
         except (ClientError, BotoCoreError) as err:
             self._fail("delete", name, err)
+
+
+def _missing_parameter(version: int | None) -> str:
+    """
+    Return the error for a Parameter or a Parameter version that is absent.
+
+    Args:
+        version: The pinned version, or ``None`` when the path itself is absent.
+
+    Returns:
+        ``Parameter does not exist.`` when ``version`` is ``None``, otherwise
+        ``Parameter version {n} does not exist.``
+
+    """
+    if version is None:
+        return "Parameter does not exist."
+    return f"Parameter version {version} does not exist."
+
+
+def _reveal_client_error(err: Exception) -> SecretRead:
+    """
+    Return an SSM error from ``get_parameters`` as a failed read.
+
+    Args:
+        err: The botocore ``ClientError``.
+
+    Returns:
+        ``Parameter does not exist.`` for ``ParameterNotFound``, otherwise
+        that error's ``Error.Message`` unchanged. ``failed`` is true.
+
+    """
+    response = getattr(err, "response", None)
+    error = response.get("Error", {}) if isinstance(response, dict) else {}
+    if not isinstance(error, dict):
+        return SecretRead("", failed=True)
+    if error.get("Code") == "ParameterNotFound":
+        return SecretRead("Parameter does not exist.", failed=True)
+    message = error.get("Message")
+    if isinstance(message, str):
+        return SecretRead(message, failed=True)
+    return SecretRead("", failed=True)
+
+
+def _reveal_body(body: Any, selector: str, version: int | None) -> SecretRead:
+    """
+    Return the decrypted value, or the error named by ``InvalidParameters``.
+
+    Args:
+        body: The ``get_parameters`` response.
+        selector: The name, or ``name:version``, sent in ``Names``.
+        version: The pinned version, or ``None`` for an unpinned path.
+
+    Returns:
+        The decrypted value with ``failed`` false, or the short error for a
+        missing path or version with ``failed`` true.
+
+    """
+    invalid = body.get("InvalidParameters") or []
+    if selector in invalid:
+        return SecretRead(_missing_parameter(version), failed=True)
+    parameters = body.get("Parameters") or []
+    if not parameters:
+        return SecretRead(_missing_parameter(version), failed=True)
+    value = parameters[0].get("Value")
+    if value is None:
+        return SecretRead("", failed=False)
+    return SecretRead(str(value), failed=False)

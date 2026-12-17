@@ -221,11 +221,13 @@ def test_get_environment_reads_the_version_the_alias_points_to(lambda_gw):
             {"FunctionName": "f", "Name": "live"},
         )
         fn_stub.add_response(
-            "get_function_configuration",
+            "get_function",
             {
-                "FunctionName": "f",
-                "Version": "4",
-                "Environment": {"Variables": {"K": "ssm:/p:1", "W": "x"}},
+                "Configuration": {
+                    "FunctionName": "f",
+                    "Version": "4",
+                    "Environment": {"Variables": {"K": "ssm:/p:1", "W": "x"}},
+                }
             },
             {"FunctionName": "f", "Qualifier": "4"},
         )
@@ -245,8 +247,8 @@ def test_get_environment_is_empty_without_variables(lambda_gw):
             {"FunctionName": "f", "Name": "live"},
         )
         fn_stub.add_response(
-            "get_function_configuration",
-            {"FunctionName": "f", "Version": "4"},
+            "get_function",
+            {"Configuration": {"FunctionName": "f", "Version": "4"}},
             {"FunctionName": "f", "Qualifier": "4"},
         )
         assert lambda_gw.get_environment("f", "live") == {}

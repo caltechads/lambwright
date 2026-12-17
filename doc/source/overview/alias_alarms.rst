@@ -91,7 +91,8 @@ After each partial Step lambwright waits ``--interval``, checks that ``live`` is
 left it, and reads the alarms again. All ``OK`` or ``INSUFFICIENT_DATA`` means it goes on.
 It stops and Demotes if an alarm is in ``ALARM``, if CloudWatch cannot be read, or if the
 alarms have disappeared. Traffic is already split in those cases, and lambwright cannot tell
-whether the Version is healthy, so it does not guess. Any other failure after the first
+whether the Version is healthy, so it does not guess. A lost ``RevisionId`` exits 4 and does
+not Demote. It is not retried against a new revision. Any other failure after the first
 split (a Lambda error, an interrupt) also Demotes, and then the original error is raised
 unchanged.
 
@@ -99,8 +100,10 @@ If someone else moved ``live`` during the wait, lambwright stops without Demotin
 restoring the prior Version would undo that person's change. The error says what ``live``
 is now.
 
-After the last partial Step, ``live`` moves to 100% and the Promote ends. Nothing is checked
-after that move.
+After the last partial Step, ``live`` moves to 100% and the Promote ends. No alarm is read
+after that move. That move records a Live move when the confirming read still shows the one
+Version and no routing. The confirming read can skip the tags. A failed tag does not undo
+the Alias.
 
 IAM
 ---
@@ -168,6 +171,13 @@ If someone else moved ``live`` (``ConflictError``, exit 4; nothing was changed):
    {fn}: live was changed during the Promote, so it was not demoted; expected version {prior} sending {pct}% to version {new}, found version {found} {routing}
 
 where ``{routing}`` is ``with no routing`` or ``sending {w}% to version {v}``.
+
+A lost ``RevisionId`` is ``ConflictError`` (exit 4). The rejected write leaves the Alias as
+it is. The command does not Demote and does not retry against a new revision:
+
+.. code-block:: text
+
+   {fn}: live was changed, so it was not updated
 
 If the Demote itself fails, the cause stays and the sentence changes. ``{cause}`` is the
 reason the Promote stopped, for example ``alarm fired at 50% of version 7: x-errors``. When

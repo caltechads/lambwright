@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 
+from lambwright.exc import ConflictError
 from lambwright.services.gateway import AliasAlarm, AliasState, LiveConfiguration
 
 
@@ -63,6 +64,27 @@ class FakeGateway:
         self.calls: list[tuple] = []
         self.versions = ["1", "2"]
         self.alias = AliasState("2")
+        #: RevisionIds sent on alias writes; an empty revision is not recorded.
+        self.revisions: list[str] = []
+        #: How many times ``get_alias`` has been called.
+        self.get_count = 0
+        #: A revision ``set_alias`` rejects without writing; ``None`` rejects none.
+        self.reject_revision: str | None = None
+        #: Tags on the Function, keyed by tag name.
+        self.tags: dict[str, str] = {}
+        #: Tag and untag calls, in order: ``("tag", arn, tags)`` or
+        #: ``("untag", arn, keys)``.
+        self.tag_calls: list[tuple] = []
+        #: The caller ARN ``caller_arn`` returns; ``None`` when it is unknown.
+        self.caller: str | None = None
+        #: Raised by ``caller_arn`` instead of returning ``caller``.
+        self.caller_error: BaseException | None = None
+        #: How many times ``caller_arn`` has been called.
+        self.caller_calls = 0
+        #: Raised by ``tag_keys`` instead of storing the tags.
+        self.tag_error: BaseException | None = None
+        #: Raised by ``untag_keys`` after the call is recorded.
+        self.untag_error: BaseException | None = None
         #: What ``get_environment`` returns: the live Version's variables.
         self.live_environment: dict[str, str] = {}
         #: What ``get_live_configuration`` returns; tests replace it.
@@ -100,11 +122,21 @@ class FakeGateway:
         self.calls.append(("active", v))
 
     def get_alias(self, n, a):
+        self.get_count += 1
         return self.alias
 
-    def set_alias(self, n, a, v, routing=None):
+    def set_alias(self, n, a, v, routing=None, *, revision: str = ""):
+        if self.reject_revision is not None and revision == self.reject_revision:
+            msg = f"{n}: live was changed, so it was not updated"
+            raise ConflictError(msg)
         self.calls.append(("alias", v, routing))
-        self.alias = AliasState(v, routing or {})
+        if not revision:
+            self.alias = AliasState(v, routing or {})
+            return ""
+        self.revisions.append(revision)
+        new = f"r{len(self.revisions)}"
+        self.alias = AliasState(v, routing or {}, revision=new, arn=self.alias.arn)
+        return new
 
     def list_versions(self, n):
         return self.versions
@@ -117,6 +149,30 @@ class FakeGateway:
 
     def update_status(self, n):
         return "Successful"
+
+    def tag_keys(self, function_arn, tags):
+        if self.tag_error is not None:
+            raise self.tag_error
+        stored = dict(tags)
+        self.tag_calls.append(("tag", function_arn, stored))
+        self.tags.update(stored)
+
+    def untag_keys(self, function_arn, keys):
+        recorded = list(keys)
+        self.tag_calls.append(("untag", function_arn, recorded))
+        if self.untag_error is not None:
+            raise self.untag_error
+        for key in recorded:
+            self.tags.pop(key, None)
+
+    def list_tags(self, function_arn):
+        return dict(self.tags)
+
+    def caller_arn(self):
+        self.caller_calls += 1
+        if self.caller_error is not None:
+            raise self.caller_error
+        return self.caller
 
 
 def configured(raw: dict) -> dict:
