@@ -20,7 +20,7 @@ __Release AWS Lambda container Functions from a file you can read before `live` 
 Lambwright helps you manage your __container-based__ workloads in AWS Lambda with
 ease and confidence (`.zip` and layer based deployments are not supported).
 
-Releasing an new version of a AWS Lambda Function should not mean clicking
+Releasing an new version of an AWS Lambda Function should not mean clicking
 through the console, publishing from `$LATEST`, or keeping memory and
 environment variables in the same Terraform that created the function.
 `lambwright` gives every Function a short, reviewable file and two commands:
@@ -39,8 +39,8 @@ __Documentation__: <https://lambwright.readthedocs.io>
   CloudFormation, CDK) create each Function's Shell (the Function and its `live`
   Alias) and the role, log groups, alarms, ECR and Triggers. Lambwright owns the
   image, the handler, memory, timeout, ephemeral storage, the environment and
-  Secrets. So long as you have your IaC ignore the things lambwright controls
-  after creating the Function shell, a release does not create infrastructure.
+  Secrets. Just be sure you have your IaC ignore the things lambwright controls
+  after creating the Function shell.
 - __No surprises.__ `plan` shows memory, timeout, ephemeral storage, the command
   and every environment variable added, changed or removed, then runs preflight
   checks. Values are shown as `***`. It writes nothing.
@@ -224,7 +224,9 @@ lambwright release test
 - __`release`__ Publish a Version of each Function and move `live` onto it
 - __`promote`__ Move `live` to a Version, at once or in `--steps`
 - __`demote`__ Move `live` back to the previous Version, or to `--version`
-- __`status`__ Show where `live` points, the traffic split and the published
+- __`show`__ Show live AWS details about each function in lambwright manages,
+  with all their Versions
+- __`status`__ Show succintly where `live` points, the traffic split and the published
   Versions
 - __`secrets`__ Create, update, show, compare, delete and sync the Parameter
   Store secrets the file declares
