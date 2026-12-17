@@ -168,8 +168,8 @@ def test_update_status_reads_last_update_status(session):
     cfg = {"FunctionName": "p-h-test", "LastUpdateStatus": "InProgress"}
     with Stubber(g._fns.client) as stub:
         stub.add_response(
-            "get_function_configuration",
-            cfg,
+            "get_function",
+            {"Configuration": cfg},
             {"FunctionName": "p-h-test"},
         )
         assert g.update_status("p-h-test") == "InProgress"

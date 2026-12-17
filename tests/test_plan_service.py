@@ -209,15 +209,17 @@ def real_gw():
 def test_get_live_configuration_reads_owned_fields(real_gw):
     with Stubber(real_gw._fns.client) as stub:
         stub.add_response(
-            "get_function_configuration",
+            "get_function",
             {
-                "FunctionName": "p-h-test",
-                "Version": "$LATEST",
-                "MemorySize": 256,
-                "Timeout": 30,
-                "EphemeralStorage": {"Size": 1024},
-                "Environment": {"Variables": {"A": "1"}},
-                "ImageConfigResponse": {"ImageConfig": {"Command": ["x.handler"]}},
+                "Configuration": {
+                    "FunctionName": "p-h-test",
+                    "Version": "$LATEST",
+                    "MemorySize": 256,
+                    "Timeout": 30,
+                    "EphemeralStorage": {"Size": 1024},
+                    "Environment": {"Variables": {"A": "1"}},
+                    "ImageConfigResponse": {"ImageConfig": {"Command": ["x.handler"]}},
+                }
             },
             {"FunctionName": "p-h-test"},
         )
@@ -234,8 +236,8 @@ def test_get_live_configuration_reads_owned_fields(real_gw):
 def test_get_live_configuration_defaults_when_absent(real_gw):
     with Stubber(real_gw._fns.client) as stub:
         stub.add_response(
-            "get_function_configuration",
-            {"FunctionName": "p-h-test", "Version": "$LATEST"},
+            "get_function",
+            {"Configuration": {"FunctionName": "p-h-test", "Version": "$LATEST"}},
             {"FunctionName": "p-h-test"},
         )
         got = real_gw.get_live_configuration("p-h-test")

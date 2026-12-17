@@ -12,6 +12,9 @@ owns the Function).
 **Note (ADR 0010):** :doc:`0010-gradual-promote-reads-alias-alarms-and-demotes` defines the
 alarm check and the Demote. The choice between an instant and a gradual Promote is unchanged.
 
+**Note (ADR 0012):** :doc:`0012-alias-writes-send-the-revision-id-they-read` makes every
+alias write conditional on the ``RevisionId`` that command is still acting on.
+
 **Consequence:** the Alias target drifts from Terraform by design; lambwright is the source
 of truth for what is live. It runs in CodeBuild (cookiecutter ADR 0003), so every command is
 non-interactive with distinct exit codes.

@@ -116,7 +116,9 @@ def test_live_configuration_reads_vpc(gw, vpc_config, subnets, groups):
         response["VpcConfig"] = vpc_config
     with Stubber(gw._fns.client) as stub:
         stub.add_response(
-            "get_function_configuration", response, {"FunctionName": "p-h-test"}
+            "get_function",
+            {"Configuration": response},
+            {"FunctionName": "p-h-test"},
         )
         live = gw.get_live_configuration("p-h-test")
     assert live.subnets == subnets
@@ -197,8 +199,8 @@ def _share_clients(gw):
 def _stub_wait(stub, status, **reason):
     """Queue what ``wait_updated`` reads: the function, then one waiter poll."""
     stub.add_response(
-        "get_function_configuration",
-        {"FunctionName": "p-h-test"},
+        "get_function",
+        {"Configuration": {"FunctionName": "p-h-test"}},
         {"FunctionName": "p-h-test"},
     )
     configuration = {"FunctionName": "p-h-test", "LastUpdateStatus": status, **reason}
@@ -268,8 +270,8 @@ def test_alias_update_always_sends_routing(gw, routing):
 def test_function_exists_true(gw):
     with Stubber(gw._fns.client) as stub:
         stub.add_response(
-            "get_function_configuration",
-            {"FunctionName": "p-h-test"},
+            "get_function",
+            {"Configuration": {"FunctionName": "p-h-test"}},
             {"FunctionName": "p-h-test"},
         )
         assert gw.function_exists("p-h-test") is True
@@ -278,13 +280,13 @@ def test_function_exists_true(gw):
 
 def test_function_exists_false_on_not_found(gw):
     with Stubber(gw._fns.client) as stub:
-        stub.add_client_error("get_function_configuration", "ResourceNotFoundException")
+        stub.add_client_error("get_function", "ResourceNotFoundException")
         assert gw.function_exists("p-h-test") is False
 
 
 def test_function_exists_reraises_other_errors(gw):
     with Stubber(gw._fns.client) as stub:
-        stub.add_client_error("get_function_configuration", "AccessDeniedException")
+        stub.add_client_error("get_function", "AccessDeniedException")
         with pytest.raises(ClientError):
             gw.function_exists("p-h-test")
 

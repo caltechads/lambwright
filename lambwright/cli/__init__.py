@@ -10,4 +10,5 @@ from .cli import *  # noqa: F403
 from . import release as _release  # noqa: F401
 from . import validate as _validate  # noqa: F401
 from . import plan as _plan  # noqa: F401
+from . import show as _show  # noqa: F401
 from . import secrets as _secrets  # noqa: F401

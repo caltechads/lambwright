@@ -27,6 +27,10 @@ _Avoid_: Endpoint, stage
 **Live**:
 The Alias that **Triggers** and callers use. Nothing targets `$LATEST` or a bare Version.
 
+**Live move**:
+The last time **Live** was left pointing at exactly one **Version**, and the caller who did it. A partial **Step** is not a Live move. A **Release** that stops before the Alias moves does not make one. The next Live move replaces the record (ADR 0011).
+_Avoid_: Deploy, last release
+
 **VPC binding**:
 The subnets and security groups a **Function** runs in, declared by a Function's optional `vpc:` block and part of each **Version**. A Function with no `vpc:` block has no VPC binding and runs outside a VPC, so deleting the block unbinds the Function on the next **Release**. The file is the whole truth: a binding made by hand in AWS is removed by the next Release unless the file declares it. A Function is bound in every **Environment** or in none, so test and prod stay alike; an Environment may override the subnet and security group IDs but not whether the Function is bound. Values are normally typed placeholders (`${terraform.subnets}`), which differ per Environment because each has its own **Statefile**; hardcoded IDs that differ per Environment are overridden by the user.
 _Avoid_: Network config, VPC config (that is the AWS API's name for it)
@@ -44,7 +48,8 @@ Moving **Live** to an existing **Version**, earlier or later, instantly or by **
 _Avoid_: Rollback, revert, undo
 
 **Demote**:
-Promoting **Live** back to an earlier **Version**. It is how a bad Release is undone. A gradual **Promote** also does it automatically when an **Alias alarm** fires or something fails after the first **Step**; the target is then the Version `live` pointed at before that Promote began, and the Alias is read back to confirm it.
+A **Promote** aimed only at an earlier **Version**; a later Version is refused. While **Live** is split it returns to the Version **Live** already points at, named or not, and a gradual **Promote** does that automatically when an **Alias alarm** fires or something fails after the first **Step**; otherwise, with no Version named, it aims at the one just before **Live**.
+_Avoid_: Rollback, revert, undo
 
 **Step**:
 One traffic split in a gradual **Promote** (for example 90/10). Lambda allows two Versions per Alias, so a gradual Promote is a sequence of Steps; after each partial Step a gradual Promote reads the **Alias alarms** and Demotes if one fires. The move to 100% is not followed by a check.
@@ -89,4 +94,6 @@ The checks a Plan and a Release run first: the Shell exists, the Image tag exist
 
 - An **Image** backs many **Functions**; each Function has many **Versions**; **Live** points at one or two Versions.
 - A **Release** creates exactly one new **Version** per Function and may **Promote** to it.
+- A **Live move** names the one **Version** **Live** points at and the caller who pointed it there. The next Live move replaces it.
+- A **Demote** is a **Promote** aimed at an earlier **Version**, or at the Version **Live** already points at when **Live** is split. A later Version is a Promote.
 - Terraform owns the **Shell** and **Triggers**; lambwright owns everything else about a Function.

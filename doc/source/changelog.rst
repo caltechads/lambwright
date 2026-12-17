@@ -76,9 +76,10 @@ Enhancements
   configuration; the commands take no ``--env-file`` option. A file is read only when a
   value is needed: for ``${env.X}`` in ``image`` or a Function's settings, and by
   ``secrets create``, ``update`` and ``diff`` for Secret values. ``release``, ``promote``,
-  ``demote``, ``plan``, ``status``, ``validate``, ``secrets show``, ``secrets delete`` and
-  ``secrets sync`` need no Env file when ``${env.X}`` appears only in Secrets. An Env file
-  is UTF-8 ``KEY=value`` lines; quotes are kept as part of the value.
+  ``demote``, ``plan``, ``status``, ``show``, ``validate``, ``secrets show``,
+  ``secrets delete`` and ``secrets sync`` need no Env file when ``${env.X}``
+  appears only in Secrets. An Env file is UTF-8 ``KEY=value`` lines; quotes are
+  kept as part of the value.
 - Add ``secrets:`` at project level and per Function, with ``default_kms_key_arn`` and a
   per-Secret ``kms_key_arn``. Each value must be one ``${env.NAME}`` reference. Secrets
   are SecureStrings at ``/<project>/<environment>/<KEY>`` or
@@ -140,6 +141,45 @@ Enhancements
   it waited two. Pass ``--interval`` to choose another value. ``--interval`` must be a
   finite number of seconds, zero or more; the CLI rejects a negative value, and a gradual
   Promote refuses a negative or non-finite one before it moves any traffic.
+- Every alias write sends the ``RevisionId`` from the deciding read, or the revision
+  returned by this command's previous successful alias update. A lost ``RevisionId`` exits
+  4 and does not Demote. It is not retried against a new revision.
+- A Live move is two tags on the Function, written when an alias update leaves ``live`` on
+  one Version: an instant Promote, the 100% Step, a Demote, and a Release that promotes.
+  ``lambwright:live`` is the Version ARN, a space, and the UTC time
+  ``YYYY-MM-DDTHH:MM:SSZ``. ``lambwright:actor`` is the caller ARN. A partial Step and
+  ``release --no-promote`` write no tags. The confirming read can skip the tags. A failed
+  tag does not undo the Alias. If the caller cannot be read, ``lambwright:actor`` is
+  removed first and ``lambwright:live`` is written only when that removal succeeds.
+  ``demote``, ``promote`` and ``release`` need ``lambda:TagResource`` and
+  ``lambda:UntagResource`` on the Function and ``sts:GetCallerIdentity`` on ``*``. The
+  Terraform module's ``ignore_changes`` must already list ``tags["lambwright:live"]`` and
+  ``tags["lambwright:actor"]`` before the first Live move. See
+  :doc:`/overview/ownership`.
+- Add ``lambwright show ENVIRONMENT``, a read-only screen of one Environment.
+  It takes one snapshot, then opens three panes: Functions, Versions (newest
+  first, with the published time, a ``live`` badge on the Alias primary, and a
+  weight such as ``40%`` on the extra Version during a split) and the open
+  Version's image, configuration and environment. ``Code.ImageUri`` is shown
+  only when it differs from ``Code.ResolvedImageUri``. A Secret row shows the
+  key and the pin ``ssm:<path>:<n>``; other environment values are ``***``.
+  ``s`` reveals every Secret on the open Version (plaintext, or the pin and
+  that key's error) and turns off when the Function or Version changes. ``z``
+  toggles published time and Live-move time between UTC
+  (``YYYY-MM-DDTHH:MM:SSZ``) and the machine's local zone; the label is ``UTC``
+  or the zone key. A Live move is shown only on the Version the Alias points
+  at, and only when the tag names that Version. During a split the extra
+  Version has none. A missing caller shows the time and no caller. An
+  unreadable record is hidden, and ``AccessDenied`` on ``ListTags`` is a hidden
+  record, not a failed Function. Up and down move the focused list, Tab moves
+  among the panes, and ``q`` quits with exit 0, including when a row has an
+  error. Without a terminal on ``stdin`` or ``stdout`` it exits 2 before the
+  snapshot and prints ``show needs a terminal; use lambwright status``. It
+  takes the same ``--config`` and ``--function`` as ``status``, and needs
+  ``lambda:GetFunction`` and ``lambda:ListTags`` on the Function; reveal also
+  needs ``ssm:GetParameters`` and ``kms:Decrypt``. It does not show logs,
+  metrics, alarms or Triggers, does not diff against ``lambwright.yml``, and
+  does not Release or Promote. ``status`` stays the one-line view.
 
 Upgrade notes
 ^^^^^^^^^^^^^
@@ -161,6 +201,11 @@ Upgrade notes
   (``Resource: "*"``) to the role that runs the Promote. Otherwise the Promote is refused.
   If you pass ``--interval`` yourself, check it against the alarm's ``Period`` times
   ``EvaluationPeriods``.
+- Before the first Live move, list ``tags["lambwright:live"]`` and
+  ``tags["lambwright:actor"]`` in the Terraform module's ``ignore_changes``, and add
+  ``lambda:TagResource`` and ``lambda:UntagResource`` on the Function plus
+  ``sts:GetCallerIdentity`` (``Resource: "*"``) to the role that runs ``demote``,
+  ``promote`` and ``release``.
 
 0.1.0 (YYYY-MM-DD)
 ------------------

@@ -86,10 +86,12 @@ class AliasGw(FakeGateway):
 class DemoteFailsGw(AliasGw):
     """The Demote itself fails: ``set_alias`` raises for ``live`` back to 2."""
 
-    def set_alias(self, n, a, v, routing=None):
-        if routing is None and v == "2":
+    def set_alias(self, *args, **kwargs):
+        version = args[2]
+        routing = args[3] if len(args) > 3 else kwargs.get("routing")
+        if routing is None and version == "2":
             raise RuntimeError("boom")
-        super().set_alias(n, a, v, routing)
+        return super().set_alias(*args, **kwargs)
 
 
 class ChangedAliasGw(AliasGw):
