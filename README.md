@@ -15,13 +15,17 @@
     </a>
 </p>
 
-__Release Lambda container Functions from a file you can read before `live` moves.__
+__Release AWS Lambda container Functions from a file you can read before `live` moves.__
 
-Releasing a Function should not mean clicking through the console, publishing
-from `$LATEST`, or keeping memory and environment variables in the same
-Terraform that created the function. `lambwright` gives every Function a short,
-reviewable file and two commands: __`plan`__ to see what will change, and
-__`release`__ to publish a Version and move the `live` Alias onto it.
+Lambwright helps you manage your __container-based__ workloads in AWS Lambda with
+ease and confidence (`.zip` and layer based deployments are not supported).
+
+Releasing an new version of a AWS Lambda Function should not mean clicking
+through the console, publishing from `$LATEST`, or keeping memory and
+environment variables in the same Terraform that created the function.
+`lambwright` gives every Function a short, reviewable file and two commands:
+__`plan`__ to see what will change, and __`release`__ to publish a Version and
+move the `live` Alias onto it.
 
 If that Version misbehaves, __`demote`__ points `live` at an earlier one. To
 watch the change first, __`promote --steps`__ shifts traffic in slices and moves
@@ -31,11 +35,12 @@ __Documentation__: <https://lambwright.readthedocs.io>
 
 ## Why lambwright
 
-- __Terraform and releases stop fighting.__ Terraform creates each Function's
-  Shell (the Function and its `live` Alias) and keeps the role, log groups,
-  alarms, ECR and Triggers. Lambwright owns the image, the handler, memory,
-  timeout, ephemeral storage, the environment and Secrets. Terraform ignores
-  the Function after creating it, and a release does not create infrastructure.
+- __Your IaC and releases stop fighting.__ Have your IaC (`terraform`,
+  CloudFormation, CDK) create each Function's Shell (the Function and its `live`
+  Alias) and the role, log groups, alarms, ECR and Triggers. Lambwright owns the
+  image, the handler, memory, timeout, ephemeral storage, the environment and
+  Secrets. So long as you have your IaC ignore the things lambwright controls
+  after creating the Function shell, a release does not create infrastructure.
 - __No surprises.__ `plan` shows memory, timeout, ephemeral storage, the command
   and every environment variable added, changed or removed, then runs preflight
   checks. Values are shown as `***`. It writes nothing.
@@ -49,6 +54,13 @@ __Documentation__: <https://lambwright.readthedocs.io>
   and every `secrets` command keep values hidden.
 
 ## Core Features
+
+### Direct integration with Terraform state files
+
+- Create your infrastruction via `terraform`, output the values that lambwright
+  needs, and use them directly in your `lambwright.yml` file via the
+  `${terraform.X}` lookups.  No more trying to manually ensure you keep your AWS
+  ARNs, ids, etc. up to date for your AWS Lambda deploys.
 
 ### Plan before you ship
 
@@ -108,7 +120,8 @@ __Documentation__: <https://lambwright.readthedocs.io>
 - `${terraform.X}` reads a named output from one Terraform statefile.
   Lambwright never writes or applies that state
 - `${env.X}` comes from the env files named on the Environment and on the
-  Function. Later files override earlier ones. There is no `--env-file` flag
+  Function. Later files override earlier ones. This keeps the values of
+  your secrets out of your git repository.
 - `${lambwright.project}`, `${lambwright.environment}`, `${lambwright.function}`
   and `${lambwright.version}` fill in names and the image tag
 - Several Functions and Environments in one file. Per-environment overrides
@@ -116,15 +129,16 @@ __Documentation__: <https://lambwright.readthedocs.io>
 - An optional `vpc:` block is part of the Version. Omit it and the Function
   runs outside a VPC; the next Release removes a binding the file does not
   declare
-- `lambwright schema` prints the JSON Schema for the file
+- `lambwright schema` prints the JSON Schema for the file for integration
+  with other codebases.
 
 ## Quick Start
 
 ### Requirements
 
 - Python 3.11 or later
-- An AWS profile with access to the account that holds the Functions
-- Terraform already applied, so each Function and its `live` Alias exist
+- An AWS profile with access to the account that holds the AWS Lambda Functions
+- AWS Infrastructure already already created, so each Function and its `live` Alias exist
 
 ### Installation
 
@@ -144,29 +158,50 @@ pip install lambwright
 Describe the project in `lambwright.yml`:
 
 ```yaml
+
 project: myapp
+# The image that contains all your lambda function code.  We use
+# the `handler` override in the `functions:` section to select the
+# particular handler per function.
 image: ${terraform.ecr_repo_url}:${lambwright.version}
+
 terraform:
   statefile: s3://example-terraform-state/env:/${lambwright.environment}/myapp/app
-  profile: sso-example-prod
+  profile: example-prod
   region: us-west-2
   lookups:
+    # lookups allows you to select only a subset of the statefile outputs and
+    # name them explicitly here, so a reader of this file can see which outputs
+    # areused and not used by these functions.
     ecr_repo_url: ecr_repository_url
     kms_key_arn: kms_key_arn
+
 environments:
+  # List your function environments (test, qa, prod) here.  Note that
+  # you may have the environments in the same AWS account, or in
+  # different ones, based on `profile` and `region`
   test:
-    profile: sso-example-test
+    profile: example-test
     region: us-west-2
+    # The environment variables for this environment only
     env_files: [.env.test]
+
 secrets:
+  # This KMS key will be used to encrypt all secrets.  These secrets are
+  # declared at the project level, and will be shared by all functions.
   default_kms_key_arn: ${terraform.kms_key_arn}
   DB_PASSWORD: ${env.DB_PASSWORD}
+
 functions:
   hello:
     description: Say hello
     memory: 256
     timeout: 30
     handler: myapp.functions.hello.handler
+    secrets:
+      # This is a function specific secret.  It will be unioned with the
+      # project level secrets
+      API_KEY: ${env.API_KEY}
     environment:
       FUNCTION: ${lambwright.function}
 ```
