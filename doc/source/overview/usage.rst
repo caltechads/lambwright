@@ -1,9 +1,10 @@
 Using the Command Line Interface
 ================================
 
-The ``lambwright`` command-line interface provides
-supporting functionality for working with __FILL_ME_IN__. This guide covers all
-available commands and options.
+The ``lambwright`` command releases container-based AWS Lambda Functions
+described in ``lambwright.yml``. ``.zip`` archives and Lambda layers are not
+supported. This page covers the commands that read that file, move ``live``,
+or print the tool's own settings.
 
 Getting Help
 ------------
@@ -27,36 +28,52 @@ Basic Help
     lambwright demote --help
     lambwright secrets --help
     lambwright settings --help
+    lambwright version --help
 
 Command Structure
 -----------------
 
-The CLI follows a hierarchical command structure:
+Most commands take an Environment name:
 
 .. code-block:: bash
 
-    lambwright [global-options] <command-group> <subcommand> [options]
+    lambwright [global-options] <command> <environment> [options]
+
+``secrets`` is a group:
+
+.. code-block:: bash
+
+    lambwright [global-options] secrets <subcommand> <environment> [options]
+
+``schema``, ``settings`` and ``version`` take no Environment. ``validate``
+takes an Environment and does not take ``--function``.
 
 Global Options
 --------------
 
-Common options available for all commands:
+These options belong to the ``lambwright`` command, before the subcommand.
 
 .. code-block:: bash
 
-    # Enable verbose output
-    lambwright --verbose command
+    lambwright --verbose plan test
+    lambwright --quiet status test
+    lambwright --config-file ~/.lambwright.toml settings
+    lambwright --output json status test
+    lambwright --output table settings
+    lambwright --output text settings
 
-    # Suppress all output except errors
-    lambwright --quiet command
+``--verbose`` / ``-v`` turns on verbose output. On an unexpected error the
+command then prints a traceback. ``--quiet`` / ``-q`` suppresses output other
+than errors.
 
-    # Specify custom configuration file
-    lambwright --config-file /path/to/config.yaml command
+``--config-file`` selects the tool's TOML settings. It is separate from the
+project file. Project commands take ``--config`` for ``lambwright.yml``, and
+that option defaults to ``lambwright.yml``.
 
-    # Choose output format (json, table, text)
-    lambwright --output json command
-    lambwright --output table command
-    lambwright --output text command
+``--output`` accepts ``json``, ``table`` or ``text``, and defaults to
+``table``. ``status`` prints a JSON list when the value is ``json``, and its
+one-line view otherwise. ``settings`` uses all three. The other commands
+print their own text.
 
 Project Commands
 ----------------
@@ -204,6 +221,13 @@ It does not show logs, metrics, alarms or Triggers, does not diff against
 release
 ^^^^^^^
 
+.. code-block:: bash
+
+    lambwright release test
+    lambwright release test --function hello
+    lambwright release test --no-promote
+    lambwright release test --function hello --expect-live 6
+
 Before each Function's first write, ``release`` runs Preflight for that Function: the Shell
 exists, the image tag exists in ECR, and no update is in progress. The ECR check needs
 the IAM permission ``ecr:BatchGetImage``, and looks in the session's own registry, so
@@ -214,6 +238,8 @@ Release failure exits 1.
 
 With several Functions, Preflight runs for each one inside the release loop, so a
 failure for one Function can come after an earlier Function has been released.
+``--no-promote`` publishes the Version and leaves ``live`` alone.
+``--expect-live N`` refuses to promote when ``live`` is not Version ``N``.
 
 promote
 ^^^^^^^
@@ -245,6 +271,19 @@ like, how long ``--interval`` must be, the IAM action the role needs
 (``cloudwatch:DescribeAlarmsForMetric``) and the limits of the check are in
 :doc:`/overview/alias_alarms`. Please read that page before you rely on a gradual Promote.
 
+demote
+^^^^^^
+
+.. code-block:: bash
+
+    lambwright demote test
+    lambwright demote test --function hello --version 6
+
+Moves ``live`` to the previous Version, or to an earlier Version named with
+``--version``. A later Version is refused. While ``live`` is split, Demote
+returns to the Version ``live`` already points at, whether or not you name it.
+It publishes no Version.
+
 secrets
 ^^^^^^^
 
@@ -268,255 +307,87 @@ Values are never printed. Exit 2 is a configuration error, a refused ``create`` 
 ``update`` or a read AWS refuses; exit 1 is a write that fails after writing started.
 See :doc:`/overview/secrets`.
 
-Group1 Commands
----------------
-
-The ``group1`` command group provides tools for __FILL_ME_IN__.
-
-Feature 1 Usage
-^^^^^^^^^^^^^^^
-
-Analyze __FILL_ME_IN__ to understand the setup:
-
-.. code-block:: bash
-
-    # Description of feature 1
-    lambwright group1 feature1
-
-    # Use arguments
-    lambwright group1 feature1 --arg "foo" --arg "bar"
-
-    # Use JSON output
-    lambwright --output json group1 feature1
-
-Example output:
-
-.. code-block:: json
-
-    {
-      "arg1": "foo",
-      "arg2": "bar",
-    }
-
-
-Group2 Commands
----------------
-
-The ``group2`` command group provides tools for __FILL_ME_IN__.
-
-Feature 2 Usage
-^^^^^^^^^^^^^^^
-
-List all available AWS services from botocore definitions:
-
-.. code-block:: bash
-
-    # Basic usage
-    lambwright group2 feature2
-
-    # Use arguments
-    lambwright group2 feature2 --arg "foo" --arg "bar"
-
-    # Use JSON output
-    lambwright --output json group2 feature2
-
-Example output:
-
-.. code-block:: json
-
-    [
-      {
-        "arg1": "foo",
-        "arg2": "bar",
-      },
-      {
-        "arg1": "foo",
-        "arg2": "bar",
-      }
-    ]
-
-
-Show Settings
-^^^^^^^^^^^^^
-
-    # Use JSON output
-    lambwright --output json settings show
-
-Example output:
-
-.. code-block:: json
-
-    {
-      "app_name": "lambwright",
-      "app_version": "1.2.3",
-      "default_output_format": "table",
-      "enable_colors": true,
-      "quiet_mode": false,
-      "log_level": "INFO",
-      "log_file": null
-    }
-
-Output Formats
---------------
-
-JSON Format
-^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # JSON output for scripting and automation
-    lambwright --output json group1 feature1 > config.json
-
-    # JSON output for settings
-    lambwright --output json settings show > settings.json
-
-Table Format (Default)
-^^^^^^^^^^^^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Table output for better readability
-    lambwright group1 feature1
-
-    # Table output for AWS services
-    lambwright group2 feature2
-
-    # Table output for settings
-    lambwright settings show
-
-Text Format
-^^^^^^^^^^^
-
-.. code-block:: bash
-
-    # Simple text output
-    lambwright --output text group1 feature1
-
-    # Text output for settings
-    lambwright --output text settings show
-
-Configuration
+Tool Commands
 -------------
 
-See :doc:`/overview/configuration` for details on how to configure
-``lambwright`` for your specific environment.
+``settings`` prints the tool's own settings. ``--output json`` prints them as
+JSON, ``--output table`` prints a table, and ``--output text`` prints
+``name: value`` with a blank line between settings.
+
+The fields are ``app_name``, ``app_version``, ``code_bucket``,
+``vpc_wait_attempts``, ``default_output_format``, ``enable_colors``,
+``quiet_mode``, ``log_level`` and ``log_file``. ``app_name`` and
+``app_version`` cannot be overridden from a file or from the environment.
+``code_bucket`` defaults to ``ads-prod-code-drop``. ``vpc_wait_attempts`` is
+how many one-second polls a Release makes while a VPC binding updates, and
+defaults to 900. See :doc:`/overview/configuration`.
+
+``version`` prints the installed versions of lambwright, click, rich and
+pydantic.
+
+``check-updates`` and ``update`` look in ``code_bucket`` under the prefix
+``regis_inspector``, with the AWS profile ``sso-ads-prod``. ``update``
+downloads the newest zip there and installs it with ``uv tool install``.
+Install and upgrade lambwright with :doc:`/overview/installation`.
 
 Examples
 --------
 
-Basic Usage Examples
-^^^^^^^^^^^^^^^^^^^^
+Publish a Version and leave ``live`` where it is, then move one Function:
 
 .. code-block:: bash
 
-    # Sample usage 1
-    lambwright group1 feature1 --arg1 "foo" --arg2 "bar"
+    lambwright release test --no-promote
+    lambwright status test
+    lambwright promote test --function hello --version 7
 
-    # Sample usage 2
-    lambwright group2 feature2 --arg1 "foo" --arg2 "bar"
-
-    # Show current settings
-    lambwright settings show
-
-Advanced Usage Examples
-^^^^^^^^^^^^^^^^^^^^^^^
+Release one Function only when ``live`` is the Version you expect:
 
 .. code-block:: bash
 
-    # Advanced usage 1
-    lambwright group1 feature1 --arg1 "foo" --arg2 "bar"
+    lambwright release prod --function hello --expect-live 6
 
-    # Advanced usage 2
-    lambwright group2 feature2 --arg1 "foo" --arg2 "bar"
-
-Scripting Examples
-^^^^^^^^^^^^^^^^^^
+Shift traffic, with a longer wait than the default 300 seconds:
 
 .. code-block:: bash
 
-    #!/bin/bash
+    lambwright release prod --function hello --steps 10,50,100 --interval 600
 
-    echo "Doing something..."
-
-    # Analyze something
-    echo "Analysis:"
-    lambwright --output table group1 feature1
-
-    echo "Analysis complete."
-
-Error Handling
---------------
-
-Common Error Scenarios
-^^^^^^^^^^^^^^^^^^^^^^
-
-**Error 1**
-
-    .. code-block:: bash
-
-        # Error: No __FILL_ME_IN__ found
-        lambwright group1 feature1
-        # Error: No __FILL_ME_IN__ found
-
-        # Solution: Ensure you're in the right directory
-        ls *.tf
-
-Troubleshooting
----------------
-
-Debugging Commands
-^^^^^^^^^^^^^^^^^^
+``status`` as JSON:
 
 .. code-block:: bash
 
-    # Enable verbose output for debugging
-    lambwright --verbose group1 feature1
+    lambwright --output json status test
 
-    # Do something to check if it's working
-    bash command here
-
-Common Issues
-~~~~~~~~~~~~~
-
-**__FILL_ME_IN__**
-    - Ensure that ..
-    - Verify file permissions
-
-**Output Format Issues**
-    - Use `--output json` for machine-readable output
-    - Use `--output table` for human-readable output
-    - Use `--output text` for simple text output
-
-
-Best Practices
---------------
-
-Output Format Selection
-~~~~~~~~~~~~~~~~~~~~~~~
-
-Choose appropriate output formats:
+Rebuild an env file from the parameters the live Version was released with.
+The file is mode 0600. An existing file is kept as ``<output>.bak``.
 
 .. code-block:: bash
 
-    # Use JSON for scripting and automation
-    lambwright --output json group1 feature1 > config.json
+    lambwright secrets sync test --function hello --output .env.hello.recovered
 
-    # Use table for human reading
-    lambwright --output table group1 feature1
+Exit Codes
+----------
 
-    # Use text for simple lists
-    lambwright --output text group1 feature1 --names-only
+Exit codes for the project commands are 0 (ok), 1 (failure), 2 (bad
+configuration or a failed check), 3 (timeout) and 4 (conflict). ``secrets
+create`` and ``secrets update`` use 2 when they refuse, and 1 when a write
+fails after it has started.
 
-Configuration Management
-~~~~~~~~~~~~~~~~~~~~~~~~
+``validate`` exits 2 on any error. If the Terraform state cannot be read, that
+is the only message it prints. ``show`` exits 2 when stdin or stdout is not a
+terminal, and the message is ``show needs a terminal; use lambwright status``.
 
-Use configuration files when necessary:
+A gradual Promote exits 2 before any traffic moves when an Alias alarm check
+refuses it. ``live`` has not moved. The causes are in
+:doc:`/overview/alias_alarms` and :doc:`/overview/faq`.
 
-.. code-block:: bash
+``demote`` exits 2 when it cannot read the Terraform state the file names, and
+when ``image`` or a selected Function's settings use ``${env.X}`` and that env
+file is missing. ``--verbose`` prints a traceback for an unexpected error.
 
-    # Use custom configuration file
-    lambwright --config-file ./lambwright.toml group1 feature1
+Configuration
+-------------
 
-    # Set environment variables
-    export lambwright_CONFIG_FILE=./lambwright.toml
-    lambwright group1 feature1
+The tool's TOML settings are in :doc:`/overview/configuration`. The project
+file is in :doc:`/overview/project_file`.

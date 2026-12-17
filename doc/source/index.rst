@@ -1,6 +1,6 @@
-========
+==========
 lambwright
-========
+==========
 
 .. toctree::
    :maxdepth: 2
@@ -47,22 +47,28 @@ lambwright
 
 Current version is |release|.
 
-``lambwright`` is a Python command-line tool for
-__FILL_ME_IN__
+``lambwright`` releases AWS Lambda container Functions from ``lambwright.yml``,
+so you can read the change before ``live`` moves.
 
-Core Features
--------------
+.. important::
+   ``.zip`` archives and Lambda layers are not supported.
 
-lambwright provides the following key features:
+``plan`` shows what a Release would change and writes nothing. ``release``
+publishes a Version from the image tag in ``pyproject.toml`` and moves the
+``live`` Alias onto it. ``promote`` and ``demote`` move ``live`` without
+publishing a new Version. ``promote --steps`` shifts traffic in slices and
+moves it back when an Alias alarm fires.
 
-**Core Feature 1**
-    - **Highlight 1**: Describe a part of feature 1
-    - **Highlight 2**: Describe a part of feature 1
+Secrets are SecureStrings in AWS SSM Parameter Store. A Release stores
+``ssm:<path>:<version>`` on the new Version. ``lambwright secrets`` writes the
+parameters from your env files. Plan text and the ``secrets`` commands do not
+print values.
 
-**Core Feature 2**
-    - **Highlight 1**: Describe a part of feature 2
-    - **Highlight 2**: Describe a part of feature 2
-
+``${terraform.X}`` reads a named output from one Terraform statefile.
+Lambwright reads that state and never writes or applies it. ``${env.X}`` comes
+from the env files named on the Environment and on the Function.
+``lambwright schema`` prints the JSON Schema for the file, and ``validate``
+checks it for one Environment.
 
 What lambwright owns
 --------------------
@@ -90,28 +96,36 @@ See :doc:`/overview/ownership` for what lambwright owns and what Terraform owns.
 Getting Started
 ---------------
 
-To get started with lambwright:
+1. Install ``lambwright`` (:doc:`/overview/installation`).
+2. Read :doc:`/overview/ownership` before the first Release. Terraform creates each Function and its ``live`` Alias. Lambwright owns the image, the handler, memory, timeout, ephemeral storage, the environment and Secrets.
+3. Describe the project in ``lambwright.yml`` (:doc:`/overview/project_file`) and follow :doc:`/overview/quickstart`.
+4. Command details are in :doc:`/overview/usage`. The tool's own settings are in :doc:`/overview/configuration`.
+5. Questions that come up in use are in :doc:`/overview/faq`.
 
-1. **Installation**: Follow the :doc:`/overview/installation` guide
-2. **Quick Start**: See the :doc:`/overview/quickstart` guide for basic usage
-3. **Usage Guide**: Learn about commands and options in :doc:`/overview/usage`
-4. **Configuration**: Learn about the project file in :doc:`/overview/project_file` and the tool's own settings in :doc:`/overview/configuration`
-5. **FAQ**: Check the :doc:`/overview/faq` section for common questions and troubleshooting
-
-For developers, see the :doc:`/runbook/contributing`, :doc:`/runbook/coding_standards`, and :doc:`/runbook/post_cookiecutter_steps` guides.
+For work on lambwright itself, see :doc:`/runbook/contributing` and :doc:`/runbook/coding_standards`.
 
 Requirements
 ------------
 
 - Python 3.11 or later
+- AWS profile(s) that can reach the account(s) holding the Functions and the terraform statefiles
+- Each Function and its ``live`` Alias already created by your infrastructure code
 
-Common Use Cases
-----------------
+Common Uses
+------------
 
-**Core Use Case 1**
-    - Aspect 1
-    - Aspect 2
+Run ``plan`` on a pull request and ``release`` when it merges.
 
-**Core Use Case 2**
-    - Aspect 1
-    - Aspect 2
+``release --no-promote`` publishes a Version and leaves ``live`` where it is.
+Check the Version, then ``promote`` it. ``--expect-live N`` refuses to move
+``live`` when it is not Version ``N``.
+
+``--steps 10,50,100`` shifts traffic. An Alias alarm demotes the release if it
+fires. Read :doc:`/overview/alias_alarms` before you rely on that.
+
+``demote`` moves ``live`` back to an earlier Version. It still reads
+``lambwright.yml``, including Terraform state when the file uses
+``${terraform.*}``.
+
+``secrets sync`` rebuilds a local env file from the parameters the live Version
+was released with.
