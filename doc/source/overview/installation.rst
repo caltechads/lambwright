@@ -8,7 +8,7 @@ Prerequisites
 
 Before installing ``lambwright``, ensure you have:
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - `uv <https://docs.astral.sh/uv/>`_, `pip <https://pip.pypa.io/en/stable/>`_, or `pipx <https://pipx.pypa.io/stable/>`_
 
 Installation Methods
@@ -50,7 +50,7 @@ If you want to install from the latest development version:
 
 .. code-block:: bash
 
-    git clone https://github.com/caltech-imss-ads/lambwright.git
+    git clone https://github.com/caltechads/lambwright.git
     sh -c "$(curl -fsSL https://astral.sh/uv/install)"
     cd lambwright
     uv tool install .

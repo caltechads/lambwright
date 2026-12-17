@@ -37,7 +37,6 @@ lambwright
 
    runbook/contributing
    runbook/coding_standards
-   runbook/post_cookiecutter_steps
 
 .. toctree::
    :maxdepth: 2

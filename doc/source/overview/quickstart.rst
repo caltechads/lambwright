@@ -7,7 +7,7 @@ the Python client and command-line interface.
 Prerequisites
 -------------
 
-- Python 3.10 or higher
+- Python 3.11 or higher
 - Follow the :doc:`/overview/installation` instructions to install ``lambwright``
 - Other prerequisites here
 

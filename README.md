@@ -224,7 +224,7 @@ lambwright release test
 - __`release`__ Publish a Version of each Function and move `live` onto it
 - __`promote`__ Move `live` to a Version, at once or in `--steps`
 - __`demote`__ Move `live` back to the previous Version, or to `--version`
-- __`show`__ Show live AWS details about each function in lambwright manages,
+- __`show`__ Show live AWS details about each function in `lambwright` manages,
   with all their Versions
 - __`status`__ Show succintly where `live` points, the traffic split and the published
   Versions

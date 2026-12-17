@@ -17,7 +17,16 @@ Basic Help
     lambwright --help
 
     # Show help for specific command groups
-    lambwright group1 --help
+    lambwright validate --help
+    lambwright schema --help
+    lambwright plan --help
+    lambwright status --help
+    lambwright show --help
+    lambwright release --help
+    lambwright promote --help
+    lambwright demote --help
+    lambwright secrets --help
+    lambwright settings --help
 
 Command Structure
 -----------------
